@@ -22,6 +22,16 @@ FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin.
 
 Katmanları korumak için KRA olarak kaydedin. PNG için dışa aktarmayı kullanın. **B** fırçayı seçer, **E** silgi modunu değiştirir, **Ctrl+T** dönüştürme aracını açar. **Tab** panelleri gizler. Sağ tık açılır paleti gösterir.
 
+## Clip Studio Paint çizimleri
+
+**Ana dalda mevcut.** v0.1.0 AppImage bu özelliği içermez. Python 3 ve SQLite desteği gerekir.
+
+**Dosya → Clip Studio çizimini içe aktar…** ile bir `.clip` dosyası seçin. Çizim yerel olarak geçici bir katmanlı PSD üzerinden açılır. Orijinal dosya değişmez. Çalışmanızı KRA olarak kaydedin.
+
+Piksel katmanları, gruplar, görünürlük ve opaklık aktarılır. Metin ve geçişler piksele dönüştürülür. Özel efektler, vektörler, 3B nesneler ve bazı karıştırma modları farklı görünebilir. Tüm projelerde kayıpsız aktarım garanti edilmez.
+
+Dönüştürücü [dobrokot/clip_to_psd](https://github.com/dobrokot/clip_to_psd) · [MIT lisansı](third_party/clip_to_psd/LICENSE)
+
 ## Fırça aktarma
 
 **Dosya → Fırçaları içe aktar…** ile bir veya daha fazla KPP, BUNDLE, ABR, SUT, GBR, GIH, PNG veya SVG dosyası seçin. KPP ve BUNDLE yerleşik kaynak yöneticisini kullanır. ABR ve görüntü tabanlı uçlardan piksel fırçaları oluşturulur.

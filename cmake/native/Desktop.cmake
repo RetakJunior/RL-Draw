@@ -21,6 +21,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 find_package(XCB REQUIRED GLOBAL COMPONENTS XCB)
 target_sources(krita PRIVATE "${RLDRAW_ROOT}/src/desktop/Desktop.cpp")
 target_sources(krita PRIVATE "${RLDRAW_ROOT}/src/desktop/BrushImport.cpp")
+target_sources(krita PRIVATE "${RLDRAW_ROOT}/src/desktop/ClipImport.cpp")
 target_link_libraries(krita PRIVATE sqlite3)
 target_link_libraries(krita PRIVATE XCB::XCB)
 if(RLDRAW_TESTS)
@@ -34,6 +35,8 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/desktop-data.stamp"
             "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}" "${CMAKE_BINARY_DIR}/.."
     COMMAND "${CMAKE_COMMAND}" -E touch "${CMAKE_BINARY_DIR}/desktop-data.stamp"
     DEPENDS "${CMAKE_CURRENT_LIST_DIR}/stage.py" "${CMAKE_CURRENT_LIST_DIR}/presets.py"
+            "${RLDRAW_ROOT}/third_party/clip_to_psd/clip_to_psd.py"
+            "${RLDRAW_ROOT}/third_party/clip_to_psd/LICENSE"
             "${RLDRAW_ROOT}/resources/org.rldraw.RLDraw.svg"
             "${RLDRAW_ROOT}/resources/org.rldraw.RLDraw.desktop"
             "${RLDRAW_ROOT}/resources/org.rldraw.RLDraw.metainfo.xml"

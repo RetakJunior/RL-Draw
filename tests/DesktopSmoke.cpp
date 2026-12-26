@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "../src/desktop/ClipImport.h"
 #include "../src/desktop/BrushImport.h"
 #include <QAction>
 #include <QDir>
@@ -168,6 +169,21 @@ bool exercise(KisMainWindow *window)
         if (result.imported != paths.size()) return false;
         if (BrushImport::importFiles({folder + "/invalid.sut", folder + "/drawing.clip"}).errors.size() != 2)
             return false;
+    }
+    const auto clip = qEnvironmentVariable("RLDRAW_TEST_CLIP");
+    if (!clip.isEmpty()) {
+        QString details;
+        if (ClipImport::open(window, folder + "/drawing.png", details) || details.isEmpty()) return false;
+        doc->setModified(false);
+        const bool opened = ClipImport::open(window, clip, details);
+        log << "CLIP " << opened << " " << details << Qt::endl;
+        QTest::qWait(700); // Let the new MDI tab finish layout before closing the window.
+        if (!opened || view->document() == doc) return false;
+        auto imported = view->document()->image().toStrongRef();
+        imported->waitForDone();
+        log << imported->width() << "x" << imported->height() << ", top-level layers " << imported->root()->childCount() << Qt::endl;
+        if (imported->projection()->exactBounds().isEmpty()) return false;
+        if (!imported->root()->childCount() || !view->document()->path().isEmpty()) return false;
     }
     return true;
 }

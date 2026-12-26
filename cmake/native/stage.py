@@ -85,3 +85,4 @@ if shutil.which('rsvg-convert'):
         png = icons / f'{size}x{size}/apps' / (app + '.png')
         png.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['rsvg-convert', '-w', str(size), '-o', png, svg], check=True)
+shutil.copytree(project / 'third_party/clip_to_psd', data / 'clip_to_psd', dirs_exist_ok=True)

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "ClipImport.h"
 #include "BrushImport.h"
 #include <KisGlobalResourcesInterface.h>
 #include <KisMainWindow.h>
@@ -237,6 +238,7 @@ void install(KisMainWindow *window)
     if (!file && !window->menuBar()->actions().isEmpty())
         file = window->menuBar()->actions().first()->menu();
     if (!file) return;
+    ClipImport::install(window, file);
     auto *action = new QAction(QStringLiteral("Fırçaları içe aktar…"), window);
     action->setObjectName("rl_import_brushes");
     file->insertAction(file->actions().value(3), action);

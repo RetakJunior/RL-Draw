@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RL Draw
+GenericName=Digital Painting
+GenericName[tr]=Dijital Çizim
+Exec=rldraw %F
+Icon=org.rldraw.RLDraw
+StartupWMClass=org.rldraw.RLDraw
+Terminal=false
+Categories=Graphics;2DGraphics;RasterGraphics;Qt;
+MimeType=application/x-krita;image/openraster;image/png;image/jpeg;image/tiff;image/vnd.adobe.photoshop;image/webp;

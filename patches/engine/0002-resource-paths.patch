@@ -1,0 +1,116 @@
+--- a/libs/global/KisUsageLogger.cpp
++++ b/libs/global/KisUsageLogger.cpp
+@@ -226,6 +226,7 @@
+ 
+ void KisUsageLogger::log(const QString &message)
+ {
++    if (!s_instance.exists()) return;
+     QMutexLocker locker(&s_instance->d->mutex);
+ 
+     if (!s_instance->d->active) return;
+@@ -240,6 +241,7 @@
+ 
+ void KisUsageLogger::writeSysInfo(const QString &message)
+ {
++    if (!s_instance.exists()) return;
+     QMutexLocker locker(&s_instance->d->mutex);
+ 
+     if (!s_instance->d->active) return;
+--- a/libs/resources/KoResourcePaths.cpp
++++ b/libs/resources/KoResourcePaths.cpp
+@@ -312,7 +312,7 @@
+         // so, half of the time, a custom folder inside %AppData% wouldn't work
+         // we can't fix that, we can only inform users about it or prevent them from choosing such folder
+         // in any case, here we need to return both folders: inside normal appdata and the private one
+-        // (note that this case also handles the default resource folder called "krita" inside the appdata)
++        // (note that this case also handles the default resource folder called "rldraw" inside the appdata)
+ 
+ 
+         const QString folderName = QFileInfo(resourcePath).fileName();
+@@ -464,7 +464,7 @@
+     if (resource.isEmpty() || !QFile::exists(resource)) {
+         QString approot = getApplicationRoot();
+         Q_FOREACH (const QString &alias, aliases) {
+-            resource = approot + "/share/krita/" + alias + '/' + fileName;
++            resource = approot + "/share/rldraw/" + alias + '/' + fileName;
+             if (QFile::exists(resource)) {
+                 break;
+             }
+@@ -547,8 +547,8 @@
+ #ifdef Q_OS_MACOS
+         dbgResources << "MAC:" << getApplicationRoot();
+         QStringList bundlePaths;
+-        bundlePaths << getApplicationRoot() + "/share/krita/" + alias;
+-        bundlePaths << getApplicationRoot() + "/../share/krita/" + alias;
++        bundlePaths << getApplicationRoot() + "/share/rldraw/" + alias;
++        bundlePaths << getApplicationRoot() + "/../share/rldraw/" + alias;
+         dbgResources << "bundlePaths" << bundlePaths;
+         appendResources(&dirs, bundlePaths, true);
+         Q_ASSERT(!dirs.isEmpty());
+@@ -556,7 +556,7 @@
+ 
+         QStringList fallbackPaths;
+         fallbackPaths << getApplicationRoot() + "/share/" + alias;
+-        fallbackPaths << getApplicationRoot() + "/share/krita/" + alias;
++        fallbackPaths << getApplicationRoot() + "/share/rldraw/" + alias;
+         appendResources(&dirs, fallbackPaths, true);
+ 
+     }
+@@ -629,7 +629,7 @@
+         } else {
+             dirs << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory)
+                  << getInstallationPrefix() + "share/" + alias + "/"
+-                 << getInstallationPrefix() + "share/krita/" + alias + "/";
++                 << getInstallationPrefix() + "share/rldraw/" + alias + "/";
+         }
+ 
+         Q_FOREACH (const QString &dir, dirs) {
+@@ -641,13 +641,13 @@
+ 
+     dbgResources << "\tresources also from aliases:" << resources.size();
+ 
+-    // if the original filter is "input/*", we only want share/input/* and share/krita/input/* here, but not
++    // if the original filter is "input/*", we only want share/input/* and share/rldraw/input/* here, but not
+     // share/*. therefore, use _filter here instead of filter which was split into alias and "*".
+     QFileInfo fi(_filter);
+ 
+     QStringList prefixResources;
+     prefixResources << filesInDir(getInstallationPrefix() + "share/" + fi.path(), fi.fileName(), false);
+-    prefixResources << filesInDir(getInstallationPrefix() + "share/krita/" + fi.path(), fi.fileName(), false);
++    prefixResources << filesInDir(getInstallationPrefix() + "share/rldraw/" + fi.path(), fi.fileName(), false);
+     appendResources(&resources, prefixResources, true);
+ 
+     dbgResources << "\tresources from installation:" << resources.size();
+@@ -668,7 +668,7 @@
+ 
+         aliasDirs << getInstallationPrefix() + "share/" + alias + "/"
+                   << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+-        aliasDirs << getInstallationPrefix() + "share/krita/" + alias + "/"
++        aliasDirs << getInstallationPrefix() + "share/rldraw/" + alias + "/"
+                   << QStandardPaths::locateAll(d->mapTypeToQStandardPaths(type), alias, QStandardPaths::LocateDirectory);
+ 
+         appendResources(&resourceDirs, aliasDirs, true);
+@@ -699,9 +699,9 @@
+ 
+ #ifndef Q_OS_ANDROID
+     // on Android almost all config locations we save to are app specific,
+-    // and don't end with "krita".
+-    if (!path.endsWith("krita") && useStandardLocation) {
+-        path += "/krita";
++    // and don't end with "rldraw".
++    if (!path.endsWith("rldraw") && useStandardLocation) {
++        path += "/rldraw";
+     }
+ #endif
+ 
+--- a/libs/image/tiles3/swap/kis_memory_window.cpp
++++ b/libs/image/tiles3/swap/kis_memory_window.cpp
+@@ -9,7 +9,7 @@
+ 
+ #include <QDir>
+ 
+-#define SWP_PREFIX "KRITA_SWAP_FILE_XXXXXX"
++#define SWP_PREFIX "RLDRAW_SWAP_FILE_XXXXXX"
+ 
+ KisMemoryWindow::KisMemoryWindow(const QString &swapDir, quint64 writeWindowSize)
+     : m_readWindowEx(writeWindowSize / 4),

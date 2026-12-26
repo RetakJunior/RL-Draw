@@ -1,0 +1,21 @@
+--- a/krita/main.cc
++++ b/krita/main.cc
+@@ -31,6 +31,7 @@
+ #include <QString>
+ #include <QThread>
+ #include <QTranslator>
++#include <clocale>
+ #include <QImageReader>
+ 
+ #include <kaboutdata.h>
+@@ -730,6 +731,10 @@
+     KLocalizedString::addDomainLocaleDir("krita", QDir(root + "share/locale").absolutePath());
+ #endif
+ 
++    if (!language.isEmpty()) {
++        const QByteArray localeName = QLocale(language.section(QLatin1Char(':'), 0, 0)).name().toLatin1() + ".UTF-8";
++        std::setlocale(LC_MESSAGES, localeName.constData());
++    }
+     KLocalizedString::setApplicationDomain("krita");
+ 
+     dbgLocale << "Available translations" << KLocalizedString::availableApplicationTranslations();

@@ -1,0 +1,7 @@
+foreach(suite canvas brush history application)
+    add_executable(rl_${suite} test_${suite}.cpp)
+    target_link_libraries(rl_${suite} PRIVATE rlwindow Qt6::Test)
+    add_dependencies(rldraw-all rl_${suite})
+    add_test(NAME rl_${suite} COMMAND rl_${suite})
+    set_tests_properties(rl_${suite} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 45)
+endforeach()

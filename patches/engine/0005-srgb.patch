@@ -1,0 +1,11 @@
+--- a/plugins/color/lcms2engine/LcmsEnginePlugin.cpp
++++ b/plugins/color/lcms2engine/LcmsEnginePlugin.cpp
+@@ -165,6 +165,8 @@
+ 
+     KoColorProfile *rgbProfile = LcmsColorProfileContainer::createFromLcmsProfile(cmsCreate_sRGBProfile());
+     registry->addProfile(rgbProfile);
++    // Use the generated LCMS sRGB profile for the default RGB8 space.
++    registry->addProfileAlias("sRGB-elle-V2-srgbtrc.icc", rgbProfile->name());
+ 
+     KoColorProfileQuery query(PRIMARIES_ITU_R_BT_2020_2_AND_2100_0, TRC_ITU_R_BT_2100_0_PQ);
+     query.hdrReferenceWhite = std::make_optional(203.0);

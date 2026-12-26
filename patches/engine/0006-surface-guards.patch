@@ -1,0 +1,20 @@
+--- a/libs/ui/dialogs/kis_dlg_preferences.cc
++++ b/libs/ui/dialogs/kis_dlg_preferences.cc
+@@ -97,7 +97,7 @@
+ #endif
+ 
+ #ifdef Q_OS_LINUX
+-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
++#if KRITA_USE_SURFACE_COLOR_MANAGEMENT_API && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+ #include <surfacecolormanagement/KisSurfaceColorimetry.h>
+ 
+ #endif
+@@ -1773,7 +1773,7 @@
+     KoColorimetryUtils::xyY whitePoint;
+ 
+ #ifdef Q_OS_LINUX
+-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
++#if KRITA_USE_SURFACE_COLOR_MANAGEMENT_API && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+     KisRootSurfaceInfoProxy proxy(mainWindow);
+     std::optional<KisSurfaceColorimetry::SurfaceDescription> currentDescription = proxy.currentSurfaceDescription();
+     if (m_preferredSpaceGraphicMode.checkedId() == PreferredSpace) {

@@ -1,0 +1,96 @@
+--- a/libs/koplugin/KoJsonTrader.cpp
++++ b/libs/koplugin/KoJsonTrader.cpp
+@@ -32,91 +32,8 @@
+ 
+ KoJsonTrader::KoJsonTrader()
+ {
+-    // Allow a command line variable KRITA_PLUGIN_PATH to override the automatic search
+-    m_pluginPath = QProcessEnvironment::systemEnvironment().value("KRITA_PLUGIN_PATH");
+-
+-    if (m_pluginPath.isEmpty() ||
+-        !(QFileInfo(m_pluginPath).exists() && QFileInfo(m_pluginPath).isDir())) {
+-
+-        QList<QDir> searchDirs;
+-
+-        QDir appDir(qApp->applicationDirPath());
+-        appDir.cdUp();
+-#ifdef Q_OS_MACOS
+-        // Help Krita run without deployment
+-        QDir d(appDir);
+-        d.cd("../../../");
+-        searchDirs << d;
+-#endif
+-
+-#ifdef Q_OS_ANDROID
+-        appDir.cdUp();
+-#endif
+-        searchDirs << appDir;
+-
+-        Q_FOREACH (const QDir& dir, searchDirs) {
+-            const QStringList nameFilters = {
+-#ifdef Q_OS_MACOS
+-                "*PlugIns*",
+-#endif
+-                "lib*",
+-            };
+-            Q_FOREACH (const QFileInfo &info, dir.entryInfoList(nameFilters, QDir::Dirs | QDir::NoDotAndDotDot)) {
+-#ifdef Q_OS_MACOS
+-                if (info.fileName().contains("PlugIns")) {
+-                    m_pluginPath = info.absoluteFilePath();
+-                    break;
+-                }
+-                else if (info.fileName().contains("lib")) {
+-#else
+-                if (info.fileName().contains("lib")) {
+-#endif
+-                    QDir libDir(info.absoluteFilePath());
+-
+-#ifdef Q_OS_ANDROID
+-#if defined(Q_PROCESSOR_ARM_64)
+-                    libDir.cd("arm64-v8a");
+-#elif defined(Q_PROCESSOR_ARM)
+-                    libDir.cd("armeabi-v7a");
+-#elif defined(Q_PROCESSOR_X86_64)
+-                    libDir.cd("x86_64");
+-#elif defined(Q_PROCESSOR_x86)
+-                    libDir.cd("x86");
+-#endif
+-                    m_pluginPath = libDir.absolutePath();
+-                    break;
+-#else
+-                    // on many systems this will be the actual lib dir (and krita subdir contains plugins)
+-                    if (libDir.cd("kritaplugins")) {
+-                        m_pluginPath = libDir.absolutePath();
+-                        break;
+-                    }
+-
+-                    // on debian at least the actual libdir is a subdir named like "lib/x86_64-linux-gnu"
+-                    // so search there for the Krita subdir which will contain our plugins
+-                    // FIXME: what are the chances of there being more than one Krita install with different arch and compiler ABI?
+-                    Q_FOREACH (const QFileInfo &subInfo, libDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+-                        QDir subDir(subInfo.absoluteFilePath());
+-                        if (subDir.cd("kritaplugins")) {
+-                            m_pluginPath = subDir.absolutePath();
+-                            break; // will only break inner loop so we need the extra check below
+-                        }
+-                    }
+-
+-                    if (!m_pluginPath.isEmpty()) {
+-                        break;
+-                    }
+-#endif
+-                }
+-            }
+-
+-            if (!m_pluginPath.isEmpty()) {
+-                break;
+-            }
+-        }
+-        dbgPlugins << "KoJsonTrader will load its plugins from" << m_pluginPath;
+-    }
+-
++    m_pluginPath = QCoreApplication::applicationDirPath() + "/../lib/rldraw/plugins";
++    if (!QDir(m_pluginPath).exists()) return;
+     initializePluginLoaderCache();
+ }
+ 

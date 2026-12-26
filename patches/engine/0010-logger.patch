@@ -1,0 +1,20 @@
+--- a/krita/main.cc
++++ b/krita/main.cc
+@@ -659,7 +659,7 @@
+         }
+     }
+ 
+-    KisUsageLogger::writeLocaleSysInfo();
++    if (logUsage) KisUsageLogger::writeLocaleSysInfo();
+ 
+ #if defined Q_OS_WIN && QT_VERSION < QT_VERSION_CHECK(6, 0, 0) && defined QT5_HAS_WINTAB_SWITCH
+     const bool forceWinTab = !KisConfig::useWin8PointerInputNoApp(&kritarc);
+@@ -689,7 +689,7 @@
+ 
+     installTranslators(app);
+ 
+-    KisUsageLogger::writeHeader();
++    if (logUsage) KisUsageLogger::writeHeader();
+     KisOpenGL::initialize();
+ 
+ #ifdef HAVE_SET_HAS_BORDER_IN_FULL_SCREEN_DEFAULT

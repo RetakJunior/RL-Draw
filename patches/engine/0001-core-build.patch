@@ -1,0 +1,21 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1710,6 +1710,7 @@
+     add_subdirectory(benchmarks)
+ endif()
+ add_subdirectory(krita)
++include("${RLDRAW_ROOT}/cmake/native/Desktop.cmake")
+ 
+ configure_file(KoConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoConfig.h )
+ configure_file(KoTestConfig.h.cmake ${CMAKE_CURRENT_BINARY_DIR}/KoTestConfig.h )
+--- a/plugins/color/lcms2engine/CMakeLists.txt
++++ b/plugins/color/lcms2engine/CMakeLists.txt
+@@ -80,7 +80,7 @@
+ 
+ 
+ kis_add_library(kritalcmsengine_static STATIC ${lcmsengine_SRCS})
+-kis_add_library(kritalcmsengine MODULE ${lcmsengine_SRCS})
++kis_add_library(kritalcmsengine MODULE LcmsEnginePlugin.cpp)
+ generate_export_header(kritalcmsengine_static BASE_NAME kritalcmsengine)
+ 
+ target_link_libraries(kritalcmsengine_static kritapigment kritawidgetutils KF${KF_MAJOR}::I18n KF${KF_MAJOR}::CoreAddons ${LCMS2_LIBRARIES} ${LINK_OPENEXR_LIB})

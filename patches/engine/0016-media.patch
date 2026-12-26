@@ -1,0 +1,25 @@
+--- a/krita/main.cc
++++ b/krita/main.cc
+@@ -886,6 +886,22 @@
+ 
+     KisApplication::setFont(KisUiFont::normalFont());
+ 
++    // Install new paint engines' presets on older profiles too. Never replace
++    // a modified preset or restore a brush the artist removed after migration.
++    const QDir shipped(root + QStringLiteral("share/rldraw/paintoppresets"));
++    const QDir local(KoResourcePaths::getAppDataLocation() + QStringLiteral("/paintoppresets"));
++    QSettings mediaConfig(configPath.absoluteFilePath("media.ini"), QSettings::IniFormat);
++    if (!mediaConfig.value("naturalMediaV1", false).toBool()) {
++        const auto files = shipped.entryList({ "RL_Media_*.kpp", "RL_Media_*.tag" }, QDir::Files);
++        bool complete = !files.isEmpty() && local.mkpath(".");
++        for (const QString &file : files) {
++            if (!local.exists(file) && !QFile::copy(shipped.filePath(file), local.filePath(file))) {
++                complete = false;
++            }
++        }
++        if (complete) mediaConfig.setValue("naturalMediaV1", true);
++    }
++
+     if (!app.start(args)) {
+         KisUsageLogger::log("Could not start Krita Application");
+         return 1;

@@ -1,0 +1,90 @@
+--- a/krita/krita5.xmlgui
++++ b/krita/krita5.xmlgui
+@@ -387,7 +387,6 @@
+       <Action name="change_interface_scale"/>
+       <Action name="manage_bundles"/>
+       <Action name="manage_resources"/>
+-      <Action name="manage_supporter_bundles"/>
+       <Action name="manage_donations"/>
+       <Action name="manage_subscriptions"/>
+       <Separator/>
+@@ -420,7 +419,6 @@
+       <MergeLocal/>
+       <Action name="help_show_tip"/>
+       <Separator/>
+-      <Action name="help_report_bug"/>
+       <Action name="buginfo"/>
+       <Action name="sysinfo"/>
+       <Action name="color_management_report"/>
+@@ -428,7 +426,6 @@
+       <Action name="crashlog"/>
+       <Separator/>
+       <Action name="help_about_app"/>
+-      <Action name="help_about_kde"/>
+     </Menu>
+   </MenuBar>
+   <ToolBar name="mainToolBar" fullWidth="false" noMerge="1">
+@@ -441,6 +438,14 @@
+     <Text>Edit</Text>
+     <Action name="edit_undo"/>
+     <Action name="edit_redo"/>
++    <Separator/>
++    <Action name="clear"/>
++    <Action name="fill_selection_foreground_color"/>
++    <Action name="KisToolTransform"/>
++    <Separator/>
++    <Action name="deselect"/>
++    <Action name="invert_selection"/>
++    <Action name="zoom_to_fit"/>
+   </ToolBar>
+   <ToolBar name="BrushesAndStuff" position="top">
+     <Text>Brushes and Stuff</Text>
+--- a/krita/CMakeLists.txt
++++ b/krita/CMakeLists.txt
+@@ -126,11 +126,11 @@
+ # make a change that applies to all systems, remove any conditions. The version
+ # you specify should always be one higher than any version number you see here,
+ # no matter what you're doing. Do not re-use versions.
+-set(KRITA5_XMLGUI_VERSION 546)
++set(KRITA5_XMLGUI_VERSION 547)
+ 
+ # After updating the version number properly, put the new hash that the CMake
+ # error lists as the "actual hash" here.
+-set(krita5_xmlgui_hash_expected "bc7da21ea662f8d9923b835127db8e37")
++set(krita5_xmlgui_hash_expected "00c6fdc750360f4c37e72ce2976524a8")
+ 
+ # You can stop reading now, the stuff that follows doesn't need to be modified.
+ # ==============================================================================
+--- a/libs/ui/kis_config.cc
++++ b/libs/ui/kis_config.cc
+@@ -988,7 +988,7 @@
+ 
+ bool KisConfig::showRulers(bool defaultValue) const
+ {
+-    return (defaultValue ? false : m_cfg.readEntry("showrulers", false));
++    return (defaultValue ? true : m_cfg.readEntry("showrulers", true));
+ }
+ 
+ void KisConfig::setShowRulers(bool rulers) const
+--- a/libs/ui/thememanager.cpp
++++ b/libs/ui/thememanager.cpp
+@@ -109,7 +109,7 @@
+     }
+     if (themeName.isEmpty()) {
+         //qDebug() << "\tfallback";
+-        themeName = "Krita dark";
++        themeName = "RL Graphite";
+     }
+     //qDebug() << "\tresult" << themeName;
+     return themeName;
+--- a/libs/ui/KisApplication.cpp
++++ b/libs/ui/KisApplication.cpp
+@@ -552,7 +552,7 @@
+     KConfigGroup group(KSharedConfig::openConfig(), "theme");
+ #ifndef Q_OS_HAIKU
+     Digikam::ThemeManager themeManager;
+-    themeManager.setCurrentTheme(group.readEntry("Theme", "Krita dark"));
++    themeManager.setCurrentTheme(group.readEntry("Theme", "RL Graphite"));
+ #endif
+ 
+     ResetStarting resetStarting(d->splashScreen, args.filenames().count()); // remove the splash when done

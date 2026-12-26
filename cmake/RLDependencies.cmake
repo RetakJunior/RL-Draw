@@ -1,0 +1,8 @@
+find_program(RL_PATCH patch REQUIRED)
+find_program(RL_RSYNC rsync REQUIRED)
+find_program(RL_CXX NAMES clang++ g++ REQUIRED)
+find_program(RL_CC NAMES clang gcc REQUIRED)
+find_package(ECM 6 REQUIRED NO_MODULE)
+if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
+    message(FATAL_ERROR "Configure with -G Ninja")
+endif()

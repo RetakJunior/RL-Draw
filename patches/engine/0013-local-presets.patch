@@ -1,0 +1,11 @@
+--- a/libs/ui/KisMainWindow.cpp
++++ b/libs/ui/KisMainWindow.cpp
+@@ -2157,6 +2157,8 @@
+ 
+ void KisMainWindow::slotStoragesWarning(const QString &/*location*/)
+ {
++    // RL Draw ships individual presets. No bundle is required to paint.
++    if (checkPaintOpAvailable()) return;
+     QString warning;
+     if (!checkActiveBundlesAvailable()) {
+         warning = i18n("You don't have any resource bundles enabled.");

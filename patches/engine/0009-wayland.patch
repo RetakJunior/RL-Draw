@@ -1,0 +1,18 @@
+--- a/plugins/platforms/wayland/KritaPlatformPluginWayland.cpp
++++ b/plugins/platforms/wayland/KritaPlatformPluginWayland.cpp
+@@ -5,7 +5,6 @@
+  */
+ 
+ #include "KisWaylandRegistry.h"
+-#include "qwayland-color-management-v1.h"
+ #include <kpluginfactory.h>
+ 
+ #include <kis_assert.h>
+@@ -16,6 +15,7 @@
+ #include <config-use-surface-color-management-api.h>
+ 
+ #if KRITA_USE_SURFACE_COLOR_MANAGEMENT_API
++#include "qwayland-color-management-v1.h"
+ 
+ #include <waylandcolormanagement/KisWaylandSurfaceColorManager.h>
+ #include <waylandcolormanagement/KisWaylandOutputColorInfo.h>

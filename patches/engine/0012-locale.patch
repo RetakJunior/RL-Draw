@@ -1,0 +1,11 @@
+--- a/krita/main.cc
++++ b/krita/main.cc
+@@ -711,7 +711,7 @@
+     KisApplication::setAttribute(Qt::AA_DontUseNativeMenuBar);
+ #endif
+ 
+-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS
++#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0) || defined Q_OS_WIN || defined Q_OS_MACOS || defined Q_OS_LINUX
+     /**
+      * In Qt5 version of Krita we used to patch ki18n to look for translations
+      * in QStandardPaths::AppLocalDataLocation and then manually move them

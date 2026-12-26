@@ -1,0 +1,18 @@
+--- a/libs/global/KisBezierUtils.cpp
++++ b/libs/global/KisBezierUtils.cpp
+@@ -722,6 +722,7 @@
+ 
+ };
+ 
++#ifdef HAVE_GSL
+ template <class PatchMethod>
+ double my_f(const gsl_vector * x, void *paramsPtr)
+ {
+@@ -774,6 +775,7 @@
+                    2 * (S.x() - params->dstPoint.x()) * dV.x() +
+                    2 * (S.y() - params->dstPoint.y()) * dV.y());
+ }
++#endif
+ }
+ 
+ template <class PatchMethod>

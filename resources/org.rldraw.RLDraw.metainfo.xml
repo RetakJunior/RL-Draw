@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+ <id>org.rldraw.RLDraw</id>
+ <name>RL Draw</name>
+ <summary>Paint and edit layered illustrations</summary>
+ <metadata_license>CC0-1.0</metadata_license>
+ <project_license>GPL-3.0-or-later</project_license>
+ <launchable type="desktop-id">org.rldraw.RLDraw.desktop</launchable>
+ <description><p>Draw with pressure-sensitive brushes, transform selections and edit raster and vector layers.</p></description>
+</component>

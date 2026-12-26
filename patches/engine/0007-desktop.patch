@@ -1,0 +1,409 @@
+--- a/krita/main.cc
++++ b/krita/main.cc
+@@ -216,6 +216,10 @@
+ 
+ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
+ {
++    const auto configHome = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
++                          + QStringLiteral("/rldraw");
++    QDir().mkpath(configHome);
++    qputenv("XDG_CONFIG_HOME", QFile::encodeName(configHome));
+ #ifdef Q_OS_ANDROID
+     KisAndroidUtils::performInitialSetup();
+ #endif
+@@ -233,7 +237,7 @@
+     qputenv("QT_BEARER_POLL_TIMEOUT", QByteArray::number(-1));
+ 
+     // A per-user unique string, without /, because QLocalServer cannot use names with a / in it
+-    QString key = "Krita5" + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
++    QString key = "org.rldraw.RLDraw" + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
+     key = key.replace(":", "_").replace("\\","_");
+ 
+     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts, true);
+@@ -369,7 +373,7 @@
+         root = KoResourcePaths::getApplicationRoot();
+         QSettings languageoverride(configPath.absoluteFilePath("klanguageoverridesrc"), QSettings::IniFormat);
+         languageoverride.beginGroup("Language");
+-        language = languageoverride.value(qAppName(), "").toString();
++        language = languageoverride.value(qAppName(), "tr").toString();
+     }
+ 
+     bool enableOpenGLDebug = false;
+@@ -439,7 +443,7 @@
+         KisConfig::RootSurfaceFormat rootSurfaceFormat = KisConfig::rootSurfaceFormat(&kritarc);
+         KisOpenGL::OpenGLRenderer preferredRenderer = KisOpenGL::RendererAuto;
+ 
+-        logUsage = kritarc.value("LogUsage", true).toBool();
++        logUsage = false;
+ 
+ #ifdef Q_OS_WIN
+         const QString preferredRendererString = kritarc.value("OpenGLRenderer", "angle").toString();
+@@ -733,14 +737,13 @@
+ 
+     /// Initialize application info, it will be used by both, Qt and
+     /// DrKonqi of the host system
+-    KAboutData aboutData("krita",
+-                            i18n("Krita"),
++    KAboutData aboutData("rldraw",
++                            QStringLiteral("RL Draw"),
+                             KritaVersionWrapper::versionString(true),
+-                            i18n("Krita is the full-featured digital art studio"),
++                            i18n("Digital painting studio"),
+                             KAboutLicense::GPL,
+                             i18nc("@info:credit", "© 1999–2026 The Krita Developers"));
+-    aboutData.setHomepage(QStringLiteral("https://krita.org"));
+-    aboutData.setOrganizationDomain("krita.org");
++    aboutData.setOrganizationDomain("rldraw.org");
+ 
+     // this call sets corresponding fields of QApplication as well
+     KAboutData::setApplicationData(aboutData);
+@@ -820,12 +823,8 @@
+     KisApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
+ #endif
+     app.installEventFilter(KisQtWidgetsTweaker::instance());
+-    app.setDesktopFileName(QStringLiteral("org.kde.krita"));
+-
+-    if (!args.noSplash()) {
+-        QWidget *splash = new KisSplashScreen(480);
+-        app.setSplashScreen(splash);
+-    }
++    app.setDesktopFileName(QStringLiteral("org.rldraw.RLDraw"));
++
+ 
+ #if defined Q_OS_WIN
+     KisConfig cfg(false);
+@@ -892,6 +891,8 @@
+     QObject::connect(&app, &KisApplication::messageReceived,
+                      &app, &KisApplication::remoteArguments);
+     app.setSingleApplicationReady();
++    extern void configureRLDesktop();
++    configureRLDesktop();
+ 
+     int state = KisApplication::exec();
+ 
+--- a/libs/ui/KisApplicationArguments.cpp
++++ b/libs/ui/KisApplicationArguments.cpp
+@@ -165,6 +165,9 @@
+     }
+ 
+     QString newImageValues = parser.value("new-image");
++    if (QCoreApplication::arguments().size() == 1) {
++        newImageValues = QStringLiteral("RGBA,U8,2048,2048");
++    }
+     d->newImage = !newImageValues.isEmpty();
+     if (d->newImage) {
+         QStringList v = newImageValues.split(",");
+--- a/libs/ui/KisApplication.cpp
++++ b/libs/ui/KisApplication.cpp
+@@ -243,7 +243,7 @@
+     QCoreApplication::addLibraryPath(QCoreApplication::applicationDirPath());
+ 
+ #ifndef Q_OS_MACOS
+-    setWindowIcon(KisIconUtils::loadIcon("krita-branding"));
++    setWindowIcon(QIcon(applicationDirPath() + QStringLiteral("/../share/icons/hicolor/scalable/apps/org.rldraw.RLDraw.svg")));
+ #endif
+ 
+            // if style is set from config, try to load that
+@@ -457,7 +457,7 @@
+         QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Krita: Fatal error"), i18n("%1\n\nKrita will quit now.", KisResourceCacheDb::lastError()));
+     }
+ 
+-    KisResourceLocator::LocatorError r = KisResourceLocator::instance()->initialize(KoResourcePaths::getApplicationRoot() + "/share/krita");
++    KisResourceLocator::LocatorError r = KisResourceLocator::instance()->initialize(KoResourcePaths::getApplicationRoot() + "/share/rldraw");
+     connect(KisResourceLocator::instance(), SIGNAL(progressMessage(const QString&)), this, SLOT(setSplashScreenLoadingText(const QString&)));
+     if (r != KisResourceLocator::LocatorError::Ok && qApp->inherits("KisApplication")) {
+         QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Krita: Fatal error"), KisResourceLocator::instance()->errorMessages().join('\n') + i18n("\n\nKrita will quit now."));
+@@ -1297,7 +1297,7 @@
+     
+     // find user settings file
+     const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+-    QString kritarcPath = configPath + QStringLiteral("/kritarc");
++    QString kritarcPath = configPath + QStringLiteral("/rldrawrc");
+     
+     QFile kritarcFile(kritarcPath);
+     
+--- a/libs/ui/KisMainWindow.cpp
++++ b/libs/ui/KisMainWindow.cpp
+@@ -8,6 +8,10 @@
+ */
+ 
+ #include "KisMainWindow.h"
++#include <QDialogButtonBox>
++#include <QPlainTextEdit>
++#include <QTabWidget>
++#include <QVBoxLayout>
+ 
+ #include <KoConfig.h>
+ 
+@@ -435,7 +439,7 @@
+     d->viewManager = new KisViewManager(this, actionCollection());
+     KConfigGroup group( KSharedConfig::openConfig(), "theme");
+ #ifndef Q_OS_HAIKU
+-    d->themeManager = new Digikam::ThemeManager(group.readEntry("Theme", "Krita dark"), this);
++    d->themeManager = new Digikam::ThemeManager(group.readEntry("Theme", "RL Graphite"), this);
+ #endif
+     d->windowStateConfig = KSharedConfig::openConfig()->group("MainWindow");
+ 
+@@ -638,7 +642,7 @@
+     KisPart::instance()->notifyMainWindowIsBeingCreated(this);
+ 
+     // If we have customized the toolbars, load that first
+-    setLocalXMLFile(KoResourcePaths::locateLocal("data", "krita5.xmlgui"));
++    setLocalXMLFile(KoResourcePaths::locateLocal("data", "rldraw.xmlgui"));
+     setXMLFile(":/kxmlgui5/krita5.xmlgui");
+ 
+     guiFactory()->addClient(this);
+@@ -1106,7 +1110,7 @@
+ {
+ #ifdef Q_OS_ANDROID
+     if (detach) {
+-        QMessageBox::warning(this, i18nc("@title:window", "Krita"),
++        QMessageBox::warning(this, QStringLiteral("RL Draw"),
+                              "Detach Canvas is unsupported on Android");
+     }
+ #else
+@@ -1176,7 +1180,7 @@
+ 
+     if (!QFile(path).exists()) {
+         if (!(flags & BatchMode)) {
+-            QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Krita"), i18n("The file %1 does not exist.", path));
++            QMessageBox::critical(qApp->activeWindow(), QStringLiteral("RL Draw"), i18n("The file %1 does not exist.", path));
+         }
+         KisRecentFilesManager::instance()->remove(QUrl::fromLocalFile(path)); //remove the file from the recent-opened-file-list
+         return false;
+@@ -1320,7 +1324,7 @@
+ {
+     if (!errMsg.isEmpty()) {   // empty when cancelled by user
+         KisUsageLogger::log(QString("Saving cancelled. Error:").arg(errMsg));
+-        QMessageBox::critical(this, i18nc("@title:window", "Krita"), errMsg);
++        QMessageBox::critical(this, QStringLiteral("RL Draw"), errMsg);
+     }
+     else {
+         KisUsageLogger::log(QString("Saving cancelled by the user."));
+@@ -1417,7 +1421,7 @@
+     }
+     else if (dlg.result() == KisDelayedSaveDialog::Ignored) {
+         QMessageBox::critical(qApp->activeWindow(),
+-                              i18nc("@title:window", "Krita"),
++                              QStringLiteral("RL Draw"),
+                               i18n("You are saving a file while the image is "
+                                    "still rendering. The saved file may be "
+                                    "incomplete or corrupted.\n\n"
+@@ -2160,7 +2164,7 @@
+ 
+     if (!checkPaintOpAvailable()) {
+         warning += i18n("\nThere are no brush presets available. Please enable a bundle that has presets before continuing.\n");
+-        QMessageBox::critical(this, i18nc("@title:window", "Krita"), warning);
++        QMessageBox::critical(this, QStringLiteral("RL Draw"), warning);
+ 
+         QAction *action = actionCollection()->action("manage_bundles");
+         if (action) {
+@@ -2169,7 +2173,7 @@
+     }
+ 
+     if (!checkActiveBundlesAvailable()) {
+-        QMessageBox::warning(this, i18nc("@title:window", "Krita"), warning + i18n("\nOnly your local resources are available."));
++        QMessageBox::warning(this, QStringLiteral("RL Draw"), warning + i18n("\nOnly your local resources are available."));
+     }
+ 
+ }
+@@ -2306,7 +2310,7 @@
+         if (!status.isOk() && !status.isInternalError()) {
+             QString msg = status.errorMessage();
+             if (!msg.isEmpty())
+-                QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Krita"), i18n("Could not finish import animation:\n%1", msg));
++                QMessageBox::critical(qApp->activeWindow(), QStringLiteral("RL Draw"), i18n("Could not finish import animation:\n%1", msg));
+         }
+         activeView()->canvasBase()->refetchDataFromImage();
+     }
+@@ -2367,7 +2371,7 @@
+             KoColor bgColor(qc, cs);
+ 
+             if (!document->newImage(name, width, height, cs, bgColor, KisConfig::RASTER_LAYER, 1, "", double(resolution / 72) )) {
+-                QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Krita"), i18n("Failed to create new document. Animation import aborted."));
++                QMessageBox::critical(qApp->activeWindow(), QStringLiteral("RL Draw"), i18n("Failed to create new document. Animation import aborted."));
+                 return;
+             }
+ 
+@@ -2386,7 +2390,7 @@
+         if (!status.isOk() && !status.isInternalError()) {
+             QString msg = status.errorMessage();
+             if (!msg.isEmpty())
+-                QMessageBox::critical(qApp->activeWindow(), i18nc("@title:window", "Krita"), i18n("Could not finish import animation:\n%1", msg));
++                QMessageBox::critical(qApp->activeWindow(), QStringLiteral("RL Draw"), i18n("Could not finish import animation:\n%1", msg));
+         }
+ 
+         activeView()->canvasBase()->refetchDataFromImage();
+@@ -2991,7 +2995,7 @@
+ 
+     KConfigGroup group( KSharedConfig::openConfig(), "theme");
+ #ifndef Q_OS_HAIKU
+-    d->themeManager->setCurrentTheme(group.readEntry("Theme", "Krita dark"));
++    d->themeManager->setCurrentTheme(group.readEntry("Theme", "RL Graphite"));
+ #endif
+     d->actionManager()->updateGUI();
+ 
+@@ -3033,7 +3037,7 @@
+ #ifdef Q_OS_ANDROID
+     // Check if current mainwindow exists, just to be sure.
+     if (KisPart::instance()->currentMainwindow()) {
+-        QMessageBox::warning(this, i18nc("@title:window", "Krita"),
++        QMessageBox::warning(this, QStringLiteral("RL Draw"),
+                              "Creating a New Main Window is unsupported on Android");
+         return;
+     }
+@@ -3080,7 +3084,25 @@
+ 
+ void KisMainWindow::showAboutApplication()
+ {
+-    KisAboutApplication dlg(this);
++    QDialog dlg(this);
++    dlg.setWindowTitle(QStringLiteral("RL Draw"));
++    auto *layout = new QVBoxLayout(&dlg);
++    auto *tabs = new QTabWidget(&dlg);
++    auto *title = new QLabel(QStringLiteral("<h1>RL Draw</h1>0.1.0"), tabs);
++    title->setAlignment(Qt::AlignCenter);
++    tabs->addTab(title, QStringLiteral("Hakkında"));
++    auto *licenses = new QPlainTextEdit(tabs);
++    licenses->setReadOnly(true);
++    QFile notices(QCoreApplication::applicationDirPath() + QStringLiteral("/../share/rldraw/notices.txt"));
++    if (notices.open(QIODevice::ReadOnly)) {
++        licenses->setPlainText(QString::fromUtf8(notices.readAll()));
++    }
++    tabs->addTab(licenses, QStringLiteral("Açık Kaynak Lisansları"));
++    layout->addWidget(tabs);
++    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dlg);
++    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
++    layout->addWidget(buttons);
++    dlg.resize(620, 450);
+     dlg.exec();
+ }
+ 
+@@ -3345,7 +3367,11 @@
+ 
+ void KisMainWindow::showManual()
+ {
+-    QDesktopServices::openUrl(QUrl("https://docs.krita.org"));
++    QMessageBox::information(this, QStringLiteral("RL Draw"),
++        QStringLiteral("B   Fırça\nE   Silgi modu\n[ / ]   Fırça boyutu\n"
++                       "Ctrl + T   Dönüştür\nCtrl + Z   Geri al\n"
++                       "Boşluk   Tuvali kaydır\nTab   Panelleri gizle / göster\n"
++                       "Sağ tık   Açılır palet"));
+ }
+ 
+ void KisMainWindow::showDockerTitleBars(bool show)
+@@ -3429,7 +3455,7 @@
+ // This function will rerender the actions with icons in UI (toolbars, shortcuts options etc.)
+ void KisMainWindow::applyActionIconOverridesFromLocalXML()
+ {
+-    QString xmlPath = KoResourcePaths::locateLocal("data", "krita5.xmlgui");
++    QString xmlPath = KoResourcePaths::locateLocal("data", "rldraw.xmlgui");
+     QFile file(xmlPath);
+     if (!file.exists()) {
+         return;
+--- a/libs/ui/KisWelcomePageWidget.cpp
++++ b/libs/ui/KisWelcomePageWidget.cpp
+@@ -118,6 +118,16 @@
+     : QWidget(parent)
+ {
+     setupUi(this);
++    widgetRight->hide();
++    helpTitleLabel->hide();
++    for (auto *link : {supportKritaLink, manualLink, gettingStartedLink, userCommunityLink,
++                       kritaWebsiteLink, sourceCodeLink, poweredByKDELink}) {
++        link->hide();
++    }
++    for (auto *icon : {supportKritaIcon, userManualIcon, gettingStartedIcon, userCommunityIcon,
++                       kritaWebsiteIcon, sourceCodeIcon, kdeIcon}) {
++        icon->hide();
++    }
+ 
+     // URLs that go to web browser...
+     devBuildIcon->setIcon(KisIconUtils::loadIcon("warning"));
+@@ -184,7 +194,7 @@
+     bool newsCheckEnabled, newsFirstStartup;
+     {
+         KisConfig cfg(false);
+-        newsCheckEnabled = cfg.newsCheckEnabled();
++        newsCheckEnabled = false;
+         newsFirstStartup = cfg.newsFirstStartup();
+         cfg.setNewsFirstStartup(false);
+     }
+@@ -584,7 +594,7 @@
+ 
+ bool KisWelcomePageWidget::isDevelopmentBuild()
+ {
+-    return KritaVersionWrapper::isDevelopersBuild();
++    return false;
+ }
+ 
+ void KisWelcomePageWidget::slotNewFileClicked()
+--- a/libs/ui/kis_paintop_box.cc
++++ b/libs/ui/kis_paintop_box.cc
+@@ -1566,7 +1566,7 @@
+ void KisPaintopBox::findDefaultPresets()
+ {
+     m_eraserName = "a) Eraser Circle";
+-    m_defaultPresetName = "b) Basic-5 Size Opacity";
++    m_defaultPresetName = "RL Ink";
+ }
+ 
+ void KisPaintopBox::updatePresetConfig()
+--- a/libs/ui/input/kis_input_profile_manager.cpp
++++ b/libs/ui/input/kis_input_profile_manager.cpp
+@@ -289,7 +289,7 @@
+     QString currentProfile = cfg.currentInputProfile();
+     if (d->profiles.size() > 0) {
+         if (currentProfile.isEmpty() || !d->profiles.contains(currentProfile)) {
+-            QString kritaDefault = QStringLiteral("Krita Default");
++            QString kritaDefault = QStringLiteral("RL Draw");
+             if (d->profiles.contains(kritaDefault)) {
+                 d->currentProfile = d->profiles.value(kritaDefault);
+             } else {
+--- a/libs/ui/input/config/kis_input_configuration_page.cpp
++++ b/libs/ui/input/config/kis_input_configuration_page.cpp
+@@ -150,7 +150,7 @@
+     KisSignalsBlocker(ui->profileComboBox, KisInputProfileManager::instance());
+ 
+     QDir profileDir(KoResourcePaths::saveLocation("data", "input/", false));
+-    KisConfig(false).setCurrentInputProfile("Krita Default");
++    KisConfig(false).setCurrentInputProfile("RL Draw");
+ 
+     if (profileDir.exists()) {
+         QStringList entries = profileDir.entryList(QStringList() << "*.profile", QDir::Files | QDir::NoDotAndDotDot);
+@@ -159,10 +159,10 @@
+         }
+ 
+         KisInputProfileManager::instance()->loadProfiles();
+-        changeCurrentProfile("Krita Default");
+-        KisInputProfileManager::instance()->setCurrentProfile(KisInputProfileManager::instance()->profile("Krita Default"));
++        changeCurrentProfile("RL Draw");
++        KisInputProfileManager::instance()->setCurrentProfile(KisInputProfileManager::instance()->profile("RL Draw"));
+     }
+-    ui->profileComboBox->setCurrentItem("Krita Default");
++    ui->profileComboBox->setCurrentItem("RL Draw");
+ }
+ 
+ void KisInputConfigurationPage::editProfilesButtonClicked()
+--- a/libs/ui/input/KisInputProfileMigrator.cpp
++++ b/libs/ui/input/KisInputProfileMigrator.cpp
+@@ -37,7 +37,7 @@
+     // FIXME(sh_zam): Should we declare this as "the default profile" somewhere?
+     const QStringList profiles =
+         KoResourcePaths::findAllAssets("data", "input/*.profile", KoResourcePaths::Recursive)
+-            .filter("kritadefault.profile");
++            .filter("rldrawdefault.profile");
+ 
+     if (!profiles.empty()) {
+         // This will be from the install location, so *has* to be the default, see KoResourcePaths for the
+--- a/libs/ui/widgets/kis_floating_message.cpp
++++ b/libs/ui/widgets/kis_floating_message.cpp
+@@ -58,7 +58,7 @@
+     , m_priority(priority)
+     , m_alignment(alignment)
+ {
+-    m_icon = KisIconUtils::loadIcon("krita-branding").pixmap(256, 256).toImage();
++    m_icon = qApp->windowIcon().pixmap(256, 256).toImage();
+ 
+     setWindowFlags(Qt::FramelessWindowHint | Qt::ToolTip | Qt::WindowTransparentForInput);
+     setFocusPolicy(Qt::NoFocus);

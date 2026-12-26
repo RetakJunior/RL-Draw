@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
+from xml.etree import ElementTree as ET
 
 binary = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix='rl-desktop-', dir='/dev/shm' if os.access('/dev/shm', os.W_OK) else None) as tmp:
@@ -38,16 +40,29 @@ with tempfile.TemporaryDirectory(prefix='rl-desktop-', dir='/dev/shm' if os.acce
     db.commit()
     db.close()
     (home / 'invalid.sut').write_bytes(b'broken')
+    # Old generated presets are repaired in place at startup. Intentional
+    # stamps must survive migration byte for byte.
+    imported = home / 'data/rldraw/paintoppresets'
+    imported.mkdir(parents=True)
+    stock = binary.parents[1] / 'share/rldraw/paintoppresets'
+    legacy = imported / 'Ink_0123456789ab.kpp'
+    dots = imported / 'Dots_0123456789ab.kpp'
+    shutil.copy(stock / 'RL_Ink.kpp', legacy)
+    shutil.copy(stock / 'RL_Dots.kpp', dots)
     subprocess.run([binary], env=env, timeout=120, check=True)
+    assert 'LineSmoothingType=3' in (config / 'rldrawrc').read_text()
+    assert dots.read_bytes() == (stock / 'RL_Dots.kpp').read_bytes()
+    migrated = legacy.read_bytes()
+    tree = ET.fromstring(zlib.decompress(migrated.split(b'preset\0\0', 1)[1]))
+    definition = ET.fromstring(tree.find("param[@name='brush_definition']").text)
+    assert float(definition.attrib['spacing']) == .045
     assert (home / "passed").exists()
     assert (home / 'stroke.png').read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
     with zipfile.ZipFile(home / 'stroke.kra') as project:
         assert 'maindoc.xml' in project.namelist()
     with zipfile.ZipFile(home / 'wet.kra') as wet:
         assert any('rldraw-paint-' in path for path in wet.namelist())
-    imported = home / 'data/rldraw/paintoppresets'
     assert len(list(imported.glob('RL_Media_*.kpp'))) == 48
-    import zlib
     inks = list(imported.glob('Sample_Ink_*.kpp'))
     assert len(inks) == 1
     preset = zlib.decompress(inks[0].read_bytes().split(b'preset\0\0', 1)[1])
@@ -57,6 +72,7 @@ with tempfile.TemporaryDirectory(prefix='rl-desktop-', dir='/dev/shm' if os.acce
     subprocess.run([binary, home / 'wet.kra'], env=dict(env, RL_VERIFY_WET_KRA='1'),
                    timeout=45, check=True)
     assert (home / 'resumed').exists()
+    assert legacy.read_bytes() == migrated
     # Batch export should also work without the desktop timers.
     del env['RLDRAW_SMOKE_TEST']
     output = home / 'reopened.png'

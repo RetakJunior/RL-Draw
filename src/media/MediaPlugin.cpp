@@ -15,6 +15,7 @@
 #include <QFormLayout>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentMap>
+#include <atomic>
 #include <cmath>
 #include <kis_annotation.h>
 #include <kis_group_layer.h>
@@ -69,6 +70,7 @@ namespace
     struct History {
         KisNodeWSP node;
         Surface after;
+        std::atomic<quint64> generation { 0 };
         std::vector<std::unique_ptr<KUndo2Command>> frames;
     };
     struct State final : KisInterstrokeData {
@@ -89,7 +91,7 @@ namespace
             before = surface;
         }
         KUndo2Command *endTransaction() override;
-        void publish()
+        void publish(const QByteArray &packed = { })
         {
             auto node = layer.toStrongRef();
             auto image = node ? node->image().toStrongRef() : KisImageSP();
@@ -99,7 +101,8 @@ namespace
             if (surface.tiles.isEmpty())
                 image->removeAnnotation(key);
             else
-                image->addAnnotation(new KisAnnotation(key, "RL Draw", surface.pack()));
+                image->addAnnotation(
+                    new KisAnnotation(key, "RL Draw", packed.isEmpty() ? surface.pack() : packed));
         }
     };
 
@@ -123,6 +126,7 @@ namespace
             for (auto &frame : history->frames)
                 frame->redo();
             state->surface = history->after;
+            ++history->generation;
             state->current = history;
             state->publish();
             if (!state->surface.active.isEmpty())
@@ -134,6 +138,10 @@ namespace
                 (*it)->undo();
             state->surface = before;
             state->current = prior;
+            if (auto previous = prior.lock(); previous && !state->surface.active.isEmpty()) {
+                ++previous->generation;
+                schedule(state->device, previous);
+            }
             state->publish();
         }
     };
@@ -147,14 +155,24 @@ namespace
         KisInterstrokeData *create(KisPaintDeviceSP device) override { return new State(device); }
     };
 
-    void tick(State &state, History &history, KisPaintDeviceSP device, QRect bounds)
+    struct Batch {
+        Surface surface;
+        QVector<Frame> jobs;
+        QByteArray annotation;
+    };
+
+    void prepare(Batch &batch, KisPaintDeviceSP device, QRect bounds)
     {
-        auto &s = state.surface;
+        const auto &s = batch.surface;
         QSet<QPoint> keys = s.active;
         for (const auto &k : s.active) {
             const auto tile = s.tiles.value(k);
             if (!tile)
                 continue;
+            for (int dy : { -1, 1 })
+                for (int dx : { -1, 1 })
+                    if (tile->cells[(dy > 0 ? (N - 1) * N : 0) + (dx > 0 ? N - 1 : 0)].mobility)
+                        keys.insert(k + QPoint(dx * N, dy * N));
             for (int j = 0; j < N; ++j) {
                 if (tile->cells[j].mobility)
                     keys.insert(k + QPoint(0, -N));
@@ -166,7 +184,7 @@ namespace
                     keys.insert(k + QPoint(N, 0));
             }
         }
-        QVector<Frame> jobs;
+        auto &jobs = batch.jobs;
         jobs.reserve(keys.size());
         for (const auto &k : keys) {
             const QRect tile(k, QSize(N, N));
@@ -174,23 +192,29 @@ namespace
                 jobs.append(Frame {
                     k, readPixels(device, tile.adjusted(-1, -1, 1, 1)), { }, { }, false, false, false });
         }
-        const auto simulate = [&](Frame &job) { evolve(job, s.tiles, bounds); };
-        if (jobs.size() >= 12)
-            QtConcurrent::blockingMap(jobs, simulate);
-        else
-            for (auto &job : jobs)
-                simulate(job);
+    }
 
+    void finish(Batch &batch)
+    {
+        auto &s = batch.surface;
         s.active.clear();
-        QVector<QRect> dirty;
-        std::unique_ptr<KisTransaction> transaction;
-        for (auto &job : jobs) {
+        for (auto &job : batch.jobs) {
             if (job.wet)
                 s.active.insert(job.origin);
             if (job.wet || job.relief)
                 s.tiles.insert(job.origin, job.next);
             else
                 s.tiles.remove(job.origin);
+        }
+        if (!s.tiles.isEmpty())
+            batch.annotation = s.pack();
+    }
+
+    void commit(State &state, History &history, KisPaintDeviceSP device, Batch &batch)
+    {
+        QVector<QRect> dirty;
+        std::unique_ptr<KisTransaction> transaction;
+        for (const auto &job : batch.jobs) {
             if (!job.changed)
                 continue;
             if (!transaction)
@@ -204,33 +228,63 @@ namespace
             history.frames.back()->redo();
             device->setDirty(dirty);
         }
-        history.after = s;
-        state.publish();
+        history.after = state.surface = std::move(batch.surface);
+        state.publish(batch.annotation);
     }
 
+    // Only copy or commit pixels while holding Krita's barrier. The worker never
+    // reads the live document. Undo or a more recent stroke invalidates its result.
     void schedule(KisPaintDeviceWSP device, std::shared_ptr<History> pending)
     {
-        QTimer::singleShot(125, qApp, [device, pending] {
-            auto history = pending;
-            auto dev = device.toStrongRef();
-            if (!dev || !history || QCoreApplication::closingDown())
-                return;
-            auto node = history->node.toStrongRef();
+        const auto generation = pending->generation.load();
+        QTimer::singleShot(65, qApp, [device, pending, generation] {
+            const auto dev = device.toStrongRef();
+            const auto node = pending->node.toStrongRef();
             auto image = node ? node->image().toStrongRef() : KisImageSP();
-            if (!image)
+            if (!dev || !image || QCoreApplication::closingDown())
                 return;
             if (!image->tryBarrierLock()) {
                 schedule(device, pending);
                 return;
             }
+            const auto valid = [pending, generation](const auto &dev, const auto &node, const auto &state) {
+                return state && state->current.lock() == pending && pending->generation == generation
+                    && state->isStillCompatible() && node->isEditable() && node->paintDevice() == dev
+                    && !node->isAnimated();
+            };
             auto state = dev->interstrokeData().dynamicCast<State>();
-            if (state && state->current.lock() == history && state->isStillCompatible() && node->isEditable()
-                && node->paintDevice() == dev && !node->isAnimated()) {
-                tick(*state, *history, dev, image->bounds());
-                if (!state->surface.active.isEmpty())
-                    schedule(device, pending);
+            if (!valid(dev, node, state)) {
+                image->unlock();
+                return;
             }
+            const auto bounds = image->bounds();
+            auto batch = std::make_shared<Batch>();
+            batch->surface = state->surface;
+            prepare(*batch, dev, bounds);
             image->unlock();
+            QtConcurrent::map(batch->jobs, [batch, bounds](Frame &job) {
+                evolve(job, batch->surface.tiles, bounds);
+            }).then([batch] {
+                  finish(*batch);
+              }).then(qApp, [device, pending, batch, bounds, valid] {
+                const auto dev = device.toStrongRef();
+                const auto node = pending->node.toStrongRef();
+                auto image = node ? node->image().toStrongRef() : KisImageSP();
+                if (!dev || !image || QCoreApplication::closingDown())
+                    return;
+                if (!image->tryBarrierLock()) {
+                    schedule(device, pending);
+                    return;
+                }
+                const auto state = dev->interstrokeData().dynamicCast<State>();
+                if (valid(dev, node, state) && image->bounds() == bounds) {
+                    ++pending->generation;
+                    commit(*state, *pending, dev, *batch);
+                    if (!state->surface.active.isEmpty())
+                        schedule(device, pending);
+                }
+                image->unlock();
+            });
         });
     }
 
@@ -420,8 +474,9 @@ namespace
         }
         KisSpacingInformation updateSpacingImpl(const KisPaintInformation &info) const override
         {
-            return KisSpacingInformation(
-                std::max(.6, p.diameter * (.032 + .04 * p.aspect) * (.3 + .7 * info.pressure())));
+            Recipe recipe = p;
+            recipe.diameter *= KisLodTransform::lodToScale(painter()->device());
+            return KisSpacingInformation(spacing(recipe, info.pressure(), info.drawingSpeed()));
         }
         KisSpacingInformation paintAt(const KisPaintInformation &info) override
         {
@@ -430,21 +485,34 @@ namespace
             auto state = dev->interstrokeData().dynamicCast<State>();
             if (state)
                 state->layer = layer;
-            Surface &surface = state ? state->surface : local;
             Recipe recipe = p;
             recipe.diameter *= KisLodTransform::lodToScale(dev);
             const auto pos = info.pos();
-            const int h = qCeil(.72 * recipe.diameter) + 2;
+            const float radius
+                = recipe.diameter * .5f * (.12f + .88f * std::sqrt(qBound(0., info.pressure(), 1.)));
+            const int h = qCeil(std::max(1.f, radius) * (recipe.shape == 0 || recipe.shape == 4 ? 1.12 : 1.55)
+                              + std::max(tool.flex.manhattanLength(),
+                                  radius * .24 * (std::abs(info.xTilt()) + std::abs(info.yTilt())) / 60.))
+                + 3;
             const QRect rect(pos.toPoint() - QPoint(h, h), QSize(2 * h + 1, 2 * h + 1));
             auto pixels = readPixels(dev, rect);
             if (pixels.isNull())
                 return updateSpacingImpl(info);
-            const bool free = state && native8(dev) && !pen->selection() && pen->channelFlags().isEmpty();
+            const auto mode = pen->compositeOpId();
+            const bool free = (state || !layer) && (mode == COMPOSITE_OVER || mode == COMPOSITE_ERASE)
+                && native8(dev) && !pen->selection() && pen->channelFlags().isEmpty();
+            // Never persist a selection's rectangular scratch buffer as a wet surface.
+            Surface &surface = state && free ? state->surface : local;
             surface.dab(recipe, tool, pos, info.pressure(), QPointF(info.xTilt() / 60, info.yTilt() / 60),
                 pen->paintColor().toQColor().rgba(), pixels, rect.topLeft(), opacity,
                 pen->compositeOpId() == COMPOSITE_ERASE, free);
             scratch->writeBytes(pixels.constBits(), pixels.rect());
+            // A live wash already includes its substrate. Copy exactly once.
+            if (free && recipe.water && mode == COMPOSITE_OVER)
+                pen->setCompositeOpId(COMPOSITE_COPY);
             pen->bitBlt(rect.topLeft(), scratch, pixels.rect());
+            if (free && recipe.water && mode == COMPOSITE_OVER)
+                pen->setCompositeOpId(mode);
             return updateSpacingImpl(info);
         }
     };

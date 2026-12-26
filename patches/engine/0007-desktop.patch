@@ -261,7 +261,7 @@
 +    dlg.setWindowTitle(QStringLiteral("RL Draw"));
 +    auto *layout = new QVBoxLayout(&dlg);
 +    auto *tabs = new QTabWidget(&dlg);
-+    auto *title = new QLabel(QStringLiteral("<h1>RL Draw</h1>0.1.0"), tabs);
++    auto *title = new QLabel(QStringLiteral("<h1>RL Draw</h1>0.2.0"), tabs);
 +    title->setAlignment(Qt::AlignCenter);
 +    tabs->addTab(title, QStringLiteral("Hakkında"));
 +    auto *licenses = new QPlainTextEdit(tabs);

@@ -21,6 +21,10 @@
 #include <QApplication>
 #include <QFile>
 #include <QDockWidget>
+#include <QComboBox>
+#include <QListWidget>
+#include <kis_slider_spin_box.h>
+#include <kis_paintop_settings.h>
 #include <QMenuBar>
 #include <QTest>
 #include <QToolBar>
@@ -118,14 +122,48 @@ bool exercise(KisMainWindow *window)
     qInfo() << "Undo" << device->exactBounds();
     if (!device->exactBounds().isEmpty()) return false;
     KisResourceModel presets(ResourceType::PaintOpPresets);
-    for (const auto &name : {QStringLiteral("RL Impasto"), QStringLiteral("RL Islak Yıkama")}) {
+    auto *category=window->findChild<QComboBox *>("rl_brush_category");
+    auto *list = window->findChild<QListWidget *>("rl_brush_list");
+    auto *water = window->findChild<KisSliderSpinBox *>("rl_water");
+    if (!category || category->count() != 9 || !list || !water)
+        return false;
+    for (int i = 0; i < category->count(); ++i) {
+        category->setCurrentIndex(i);
+        QTest::qWait(25);
+        if (i == category->count() - 1) {
+            if (list->isVisible())
+                return false;
+        } else if (list->count() < 1 || list->count() > 3)
+            return false;
+    }
+    for (const auto &name : { QStringLiteral("RL Impasto"), QStringLiteral("RL Islak Yıkama") }) {
         auto found = presets.resourcesForName(name);
         log << name << " matches " << found.size() << Qt::endl;
-        if (found.isEmpty()) return false;
-        view->paintOpBox()->resourceSelected(found.first());
+        if (found.isEmpty())
+            return false;
+        category->setCurrentText(
+            name.contains("Islak") ? QStringLiteral("Sulu Boya") : QStringLiteral("Yağlı Boya"));
+        if (!list->count())
+            return false;
+        list->itemClicked(list->item(0));
         QTest::qWait(160);
         const auto active = view->canvasResourceProvider()->currentPreset();
-        if (!active || active->name() != name) return false;
+        if (!active || active->name() != name)
+            return false;
+        if (name.contains("Islak")) {
+            window->grab().save(folder + "/water.png");
+            if (!water->isVisible()) {
+                log << "Water control hidden" << Qt::endl;
+                return false;
+            }
+            water->setValue(22);
+            if (qAbs(active->settings()->getDouble("liquid") - .22) > .001)
+                return false;
+            active->settings()->setProperty("liquid", .94);
+            if (water->value() != 94)
+                return false;
+        } else if (water->isVisible())
+            return false;
         QApplication::setActiveWindow(window);
         canvas->setFocus();
         const QPoint mid = canvas->mapTo(window, canvas->rect().center());

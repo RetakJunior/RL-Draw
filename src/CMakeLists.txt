@@ -18,7 +18,7 @@ target_link_libraries(rlbridge PUBLIC Qt6::Widgets PRIVATE
 add_dependencies(rlbridge kritalcmsengine)
 
 # The license viewer is available offline, including in an uninstalled build.
-set(notices "RL Draw 0.1.0 — GNU GPL v3\n\nÇizim motoru: Krita, © Krita geliştiricileri\nhttps://krita.org\n\n")
+set(notices "RL Draw 0.2.0 — GNU GPL v3\n\nÇizim motoru: Krita, © Krita geliştiricileri\nhttps://krita.org\n\n")
 file(GLOB licenses "${CMAKE_SOURCE_DIR}/LICENSES/*.txt")
 foreach(path "${RLDRAW_ROOT}/LICENSE" "${CMAKE_SOURCE_DIR}/krita/data/aboutdata/developers.txt"
         "${CMAKE_SOURCE_DIR}/krita/data/aboutdata/credits.txt"

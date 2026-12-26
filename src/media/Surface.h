@@ -5,6 +5,7 @@
 #include <QPoint>
 #include <QSet>
 #include <QSharedPointer>
+#include <vector>
 
 namespace RL
 {
@@ -17,16 +18,28 @@ struct Recipe {
 };
 struct Tool {
     QPointF last, flex;
-    float charge = 1, pickup = 0, heading = 0;
+    float charge = 1, pickup = 0, heading = 0, carried = 0;
     QRgb stain = 0;
-    bool down = false;
+    bool down = false, oriented = false;
 };
 struct Cell {
     quint8 wet = 0, height = 0, drying = 0, mobility = 0;
 };
+// The dry substrate is immutable during a wash. Only suspended pigment travels.
+struct Wash {
+    QRgb base = 0, pigment = 0, stain = 0;
+    float mobile = 0, fixed = 0;
+};
 struct Tile {
     static constexpr int side = 32;
     Cell cells[side * side] { };
+    std::vector<Wash> water;
+    Wash &wash(int index)
+    {
+        if (water.empty())
+            water.resize(side * side);
+        return water[index];
+    }
 };
 using Tiles = QHash<QPoint, QSharedPointer<Tile>>;
 struct Surface {
@@ -48,5 +61,6 @@ struct Frame {
     QSharedPointer<Tile> next;
     bool wet = false, relief = false, changed = false;
 };
+float spacing(const Recipe &, float pressure, float speed);
 void evolve(Frame &, const Tiles &, QRect bounds);
 }

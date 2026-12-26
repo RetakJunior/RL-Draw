@@ -172,7 +172,7 @@ void RLMainWindow::about()
     dialog.setWindowTitle(QStringLiteral("RL Draw hakkında"));
     auto *layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(24, 24, 24, 24);
-    layout->addWidget(new QLabel(QStringLiteral("RL Draw  0.1.0")));
+    layout->addWidget(new QLabel(QStringLiteral("RL Draw  0.2.0")));
     auto *licenses = new QPushButton(QStringLiteral("Açık Kaynak Lisansları"));
     layout->addWidget(licenses);
     connect(licenses, &QPushButton::clicked, &dialog, [&dialog] {

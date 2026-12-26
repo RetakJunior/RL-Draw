@@ -45,7 +45,7 @@ def generate(data):
     folder.mkdir(parents=True, exist_ok=True)
     tags = {}
 
-    def brush(tag, label, size, fade=1, opacity=1, ratio=1, density=1, angle=0, spacing=.1,
+    def brush(tag, label, size, fade=1, opacity=1, ratio=1, density=1, angle=0, spacing=.055,
               smudge=None, erase=False, fixed=False, square=False):
         name = 'RL ' + label
         engine = 'colorsmudge' if smudge is not None else 'paintbrush'
@@ -74,15 +74,15 @@ def generate(data):
     brush('Ink', 'Ink', 16)
     brush('Ink', 'Fineliner', 3, fixed=True)
     brush('Ink', 'Nib', 36, ratio=.22, angle=.7)
-    brush('Ink', 'Lettering', 50, ratio=.38, angle=-.55, square=True)
+    brush('Ink', 'Lettering', 50, ratio=.38, angle=-.55)
     brush('Ink', 'Dots', 10, spacing=1.8, fixed=True)
     brush('Ink', 'Pixel', 1, fixed=True, square=True)
     brush('Sketch', 'Graphite', 7, .75, .72, density=.6)
     brush('Sketch', 'Charcoal', 28, .65, .8, .7, .38)
     brush('Sketch', 'Gesture', 15, .62, .5, .6, .67, -.65)
-    brush('Sketch', 'Chalk', 48, .8, .68, .65, .28, square=True)
+    brush('Sketch', 'Chalk', 48, .8, .68, .65, .28)
     brush('Paint', 'Round', 52)
-    brush('Paint', 'Flat', 64, .88, ratio=.5, square=True)
+    brush('Paint', 'Flat', 64, .88, ratio=.5)
     brush('Paint', 'Marker', 32, .93, .62, .65, angle=.5)
     brush('Paint', 'Glaze', 110, .45, .38)
     brush('Paint', 'Wash', 145, .18, .28, .8)

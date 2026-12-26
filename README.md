@@ -1,48 +1,59 @@
-<p align="center"><img src="resources/org.rldraw.RLDraw.svg" width="96" alt="RL Draw logosu"></p>
+<p align="center"><img src="resources/org.rldraw.RLDraw.svg" width="88" alt="RL Draw logosu"></p>
+<h1 align="center">RL Draw</h1>
+<p align="center">Linux için Krita tabanlı, açık kaynaklı dijital çizim uygulaması</p>
+<p align="center">
+  <a href="https://github.com/RetakJunior/RL-Draw/releases/download/v0.2.0/RL-Draw-v0.2.0-x86_64.AppImage"><strong>AppImage indir · v0.2.0</strong></a> ·
+  <a href="https://github.com/RetakJunior/RL-Draw/releases/tag/v0.2.0">Sürüm notları</a> ·
+  <a href="docs/BUILD.md">Derleme</a> ·
+  <a href="LICENSE">GPL v3</a>
+</p>
 
-# RL Draw
+![RL Draw motoruyla çizilmiş altı örnek fırça izi](docs/brushes.png)
 
-Linux için Krita tabanlı dijital çizim uygulaması. **RL Impasto** ile kabartılı yağlı boya izleri bırakın, **RL Islak Yıkama** ile kalemi kaldırdıktan sonra da yayılan renklerle çalışın.
-
-![RL Draw araç kutusu, tuval ve katmanlar](docs/rl-draw.png)
+*Üst sırada soldan sağa %0, %33 ve %67 suyla çizilen izler. Alt sırada %100 su, yuvarlak ve düz yağlı boya uçları.*
 
 ## İlk çalıştırma
 
-[Sürümlerden](https://github.com/RetakJunior/RL-Draw/releases) x86_64 AppImage dosyasını ve SHA-256 sağlama toplamını aynı klasöre indirin. Paket CachyOS üzerinde oluşturuldu. Eski dağıtımlarda daha yeni bir glibc gerekebilir.
+Linux x86_64 için [AppImage](https://github.com/RetakJunior/RL-Draw/releases/download/v0.2.0/RL-Draw-v0.2.0-x86_64.AppImage) ve [SHA-256 dosyasını](https://github.com/RetakJunior/RL-Draw/releases/download/v0.2.0/RL-Draw-v0.2.0-x86_64.AppImage.sha256) aynı klasöre indirin. O klasörde bir terminal açın.
 
 ```sh
-sha256sum -c RL-Draw-v0.1.0-x86_64.AppImage.sha256
-chmod +x RL-Draw-v0.1.0-x86_64.AppImage
-./RL-Draw-v0.1.0-x86_64.AppImage
+sha256sum -c RL-Draw-v0.2.0-x86_64.AppImage.sha256
+chmod +x RL-Draw-v0.2.0-x86_64.AppImage
+./RL-Draw-v0.2.0-x86_64.AppImage
 ```
 
-FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin.
+FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin. Paket CachyOS üzerinde oluşturuldu. Eski dağıtımlarda daha yeni bir glibc gerekebilir.
 
-## Çizime başlayın
+> **v0.1.0'dan güncelleyenler** — İlk açılışta bazı RL fırçaları ve daha önce içe aktarılan bazı önayarlar yerinde güncellenir. Kaynak SUT ve ABR dosyaları değişmez.
 
-Katmanları korumak için KRA olarak kaydedin. PNG için dışa aktarmayı kullanın. **B** fırçayı seçer, **E** silgi modunu değiştirir, **Ctrl+T** dönüştürme aracını açar. **Tab** panelleri gizler. Sağ tık açılır paleti gösterir.
+## İlk fırça darbeniz
+
+**Fırça Önayarları** panelinde sekiz kategoriden birini seçin. Her kategoride iki veya üç fırça bulunur. **Tümü** ile diğer fırçalara, içe aktardığınız uçlara ve etiketlerinize ulaşabilirsiniz.
+
+| Denemek istediğiniz teknik | Fırça | Ayar |
+| --- | --- | --- |
+| Kuru, mat izler | Sulu Boya → Granül | Suyu %0–20 arasına indirin. |
+| Islak zeminde renk karışımı | Sulu Boya → Islak Yıkama | Suyu %45–70 arasına getirin. Kurumadan ikinci rengi ekleyin. |
+| Kâğıtta süzülen boya | Sulu Boya → Islak Yıkama | Suyu %90 üzerine çıkarın ve kalemi kaldırın. |
+| Kabartılı yağlı boya | Yağlı Boya → Impasto | F5 ile kalınlığı artırın. Islak boyayı Spatula ile taşıyın. |
+
+![RL Draw'da sulu boya fırçaları ve üst çubuktaki su ayarı](docs/rl-draw.png)
+
+Canlı yayılma için kilitsiz bir RGB 8 bit boya katmanında, seçim olmadan çalışın. **KRA** katmanları, ıslaklığı ve kabartıyı saklar. PNG yalnızca görünen sonucu içerir. Pigment karışımı üç renk kanalıyla yaklaşık hesaplanır.
+
+**B** fırçayı seçer, **E** silgi modunu değiştirir, **F5** fırça ayarlarını açar. **Tab** panelleri gizler. Serbest çizimde dengeleyici 36 örnekle başlar. Gecikmeyi azaltmak için **Araç Seçenekleri** panelinde örnek sayısını düşürün.
 
 ## Clip Studio Paint çizimleri
 
-**Ana dalda mevcut.** v0.1.0 AppImage bu özelliği içermez. Python 3 ve SQLite desteği gerekir.
+**Dosya → Clip Studio çizimini içe aktar…** ile bir `.clip` dosyası seçin. Çizim bilgisayarınızda geçici bir katmanlı PSD üzerinden açılır. Orijinali değişmez. Bu özellik SQLite destekli Python 3 gerektirir.
 
-**Dosya → Clip Studio çizimini içe aktar…** ile bir `.clip` dosyası seçin. Çizim yerel olarak geçici bir katmanlı PSD üzerinden açılır. Orijinal dosya değişmez. Çalışmanızı KRA olarak kaydedin.
-
-Piksel katmanları, gruplar, görünürlük ve opaklık aktarılır. Metin ve geçişler piksele dönüştürülür. Özel efektler, vektörler, 3B nesneler ve bazı karıştırma modları farklı görünebilir. Tüm projelerde kayıpsız aktarım garanti edilmez.
+Piksel katmanları, gruplar, görünürlük ve opaklık aktarılır. Metin ve geçişler piksele dönüştürülür. Özel efektler, vektörler, 3B nesneler ve bazı karıştırma modları farklı görünebilir. KRA olarak kaydetmeden önce katmanları kontrol edin.
 
 Dönüştürücü [dobrokot/clip_to_psd](https://github.com/dobrokot/clip_to_psd) · [MIT lisansı](third_party/clip_to_psd/LICENSE)
 
 ## Fırça aktarma
 
-**Dosya → Fırçaları içe aktar…** ile bir veya daha fazla KPP, BUNDLE, ABR, SUT, GBR, GIH, PNG veya SVG dosyası seçin. KPP ve BUNDLE yerleşik kaynak yöneticisini kullanır. ABR ve görüntü tabanlı uçlardan piksel fırçaları oluşturulur.
-
-Clip Studio Paint’te alt aracı SUT olarak dışa aktarın. CLIP bir çizim projesidir. SUT dönüştürücüsü gömülü PNG verisini, boyutu, opaklığı ve aralığı kullanır. Birden fazla görsel ayrı uçlara dönüşebilir. Özel karıştırma ve basınç eğrileri korunmaz.
-
-## Doğal boya
-
-Fırça Önayarları panelinden **RL Impasto** veya **RL Islak Yıkama** seçin. F5 ile açılan fırça düzenleyicisinde **Boya fiziği** bölümünden uç tipini, pigment yükünü, yağ veya su miktarını, kıl sertliğini ve kuruma hızını ayarlayın.
-
-Canlı yayılma için RGB 8 bit, kilitsiz bir boya katmanında seçim olmadan çalışın. Sulu boya kalemi kaldırdıktan sonra da yayılır. KRA, katmana ait ıslaklık ve kabartı verisini saklar. PNG yalnızca görünen sonucu içerir. Pigment karışımı üç renk kanalıyla yaklaşık hesaplanır.
+**Dosya → Fırçaları içe aktar…** ile KPP, BUNDLE, ABR, SUT, GBR, GIH, PNG veya SVG dosyalarını seçin. Clip Studio Paint fırçalarını SUT olarak dışa aktarın. SUT dönüştürücüsü gömülü PNG verisini, boyutu, opaklığı ve aralığı kullanır. Özel karıştırma ve basınç eğrileri korunmaz.
 
 ## Kaynaktan derleme
 
@@ -55,7 +66,7 @@ ctest --preset linux
 ./build/bin/rldraw
 ```
 
-AppImage üretmek için x86_64 Linux üzerinde `patchelf` ve AppImage biçimindeki `appimagetool` ile `tools/build-appimage.sh` çalıştırın. Çıktılar `dist/` dizinine yazılır.
+AppImage üretmek için x86_64 Linux üzerinde `patchelf` ve AppImage biçimindeki `appimagetool` ile `tools/build-appimage.sh v0.2.0` çalıştırın. Çıktılar `dist/` dizinine yazılır.
 
 ## Lisans ve katkılar
 

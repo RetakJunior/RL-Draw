@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export ARCH=x86_64
 app="$PWD/build/RLDraw.AppDir"
-out="dist/RL-Draw-${1:-v0.1.0}-$ARCH.AppImage"
+out="dist/RL-Draw-${1:-v0.2.0}-$ARCH.AppImage"
 export PATH="$PATH:/usr/lib/qt6/bin"
 rm -rf "$app"
 mkdir -p dist "$app/usr/"{bin,lib/rldraw}

@@ -14,6 +14,8 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QTimer>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QtConcurrent/QtConcurrentMap>
 #include <atomic>
 #include <cmath>
@@ -447,6 +449,10 @@ namespace
             , layer(node)
             , scratch(new KisPaintDevice(KoColorSpaceRegistry::instance()->rgb8()))
         {
+            // Capture the UI preference once per stroke, including for cloned presets.
+            QSettings media(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                    + "/media.ini", QSettings::IniFormat);
+            p.mixing = media.value("mixing", true).toBool();
             p.water = config->getString("paintop") == "rlwater";
             p.diameter = qBound(1., config->paintOpSize(), 600.);
             auto read = [&](const char *name, float fallback) {

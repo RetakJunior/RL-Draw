@@ -7,6 +7,8 @@
 #include <KisViewManager.h>
 #include <KoColorSpaceRegistry.h>
 #include <KoCompositeOpRegistry.h>
+#include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QDockWidget>
 #include <QListWidget>
@@ -14,6 +16,7 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <cmath>
 #include <kis_canvas_resource_provider.h>
@@ -100,6 +103,7 @@ class BrushPanel : public QWidget
     QHash<QString, QIcon> icons;
     KisSliderSpinBox *water = new KisSliderSpinBox;
     QAction *sliderAction = nullptr;
+    QAction *mixing = new QAction(QStringLiteral("Renk Karıştırma"), this);
     QMetaObject::Connection update;
 
     KisPaintOpPresetSP active() const
@@ -111,6 +115,7 @@ class BrushPanel : public QWidget
     {
         const auto preset = active();
         const bool visible = preset && preset->paintOp().id() == "rlwater";
+        mixing->setEnabled(visible || (preset && preset->paintOp().id() == "rloil"));
         if (sliderAction)
             sliderAction->setVisible(visible);
         else
@@ -177,6 +182,29 @@ public:
             category->addItem(QString::fromUtf8(family.name));
         category->addItem(QStringLiteral("Tümü"));
         layout->addWidget(category);
+        mixing->setObjectName("rl_mixing");
+        mixing->setCheckable(true);
+        mixing->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")));
+        mixing->setAutoRepeat(false);
+        w->addAction(mixing);
+        auto *toggle = new QToolButton;
+        toggle->setDefaultAction(mixing);
+        toggle->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        const auto label = [this](bool on) {
+            mixing->setText(on ? QStringLiteral("Renk Karıştırma ✓") : QStringLiteral("Renk Karıştırma ×"));
+            mixing->setToolTip(mixing->text() + QStringLiteral(" (Ctrl+Shift+M)"));
+        };
+        mixing->setChecked(settings.value("mixing", true).toBool());
+        label(mixing->isChecked());
+        connect(mixing, &QAction::toggled, this, [this, label](bool on) {
+            label(on);
+            settings.setValue("mixing", on);
+            settings.sync();
+            for (auto *peer : QApplication::topLevelWidgets())
+                for (auto *action : peer->findChildren<QAction *>("rl_mixing"))
+                    if (action != mixing && action->isChecked() != on)
+                        action->setChecked(on);
+        });
         water->setObjectName("rl_water");
         water->setRange(0, 100);
         water->setPrefix(QStringLiteral("Su miktarı  "));
@@ -189,9 +217,12 @@ public:
             for (auto *a : bar->actions())
                 if (a->objectName() == "brushslider1")
                     before = a;
+            bar->insertWidget(before, toggle);
             sliderAction = bar->insertWidget(before ? before : bar->actions().value(0), water);
-        } else
+        } else {
+            layout->addWidget(toggle);
             layout->addWidget(water);
+        }
         pages->addWidget(list);
         pages->addWidget(chooser);
         layout->addWidget(pages);

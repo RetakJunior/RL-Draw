@@ -5,6 +5,7 @@
   <a href="https://github.com/RetakJunior/RL-Draw/releases/download/v0.2.0/RL-Draw-v0.2.0-x86_64.AppImage"><strong>AppImage indir · v0.2.0</strong></a> ·
   <a href="https://github.com/RetakJunior/RL-Draw/releases/tag/v0.2.0">Sürüm notları</a> ·
   <a href="docs/BUILD.md">Derleme</a> ·
+  <a href="docs/MOBILE.md">Mobil uygulama</a> ·
   <a href="LICENSE">GPL v3</a>
 </p>
 
@@ -39,7 +40,9 @@ FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin. Paket CachyOS üzeri
 
 ![RL Draw'da sulu boya fırçaları ve üst çubuktaki su ayarı](docs/rl-draw.png)
 
-Canlı yayılma için kilitsiz bir RGB 8 bit boya katmanında, seçim olmadan çalışın. **KRA** katmanları, ıslaklığı ve kabartıyı saklar. PNG yalnızca görünen sonucu içerir. Pigment karışımı üç renk kanalıyla yaklaşık hesaplanır.
+Canlı yayılma için kilitsiz bir RGB 8 bit boya katmanında, seçim olmadan çalışın. **KRA** katmanları, ıslaklığı ve kabartıyı saklar. PNG yalnızca görünen sonucu içerir.
+
+Geliştirme sürümünde **Renk Karıştırma** düğmesi veya **Ctrl+Shift+M** ile RL doğal medya fırçalarında karışımı açıp kapatabilirsiniz. Seçim sonraki darbeden itibaren geçerlidir ve hatırlanır. Karışım açıkken fırça aynı katmandaki boyayı taşır. Motor, sRGB renklerinden 38 bantta yansıtma tahmin eder ve Kubelka–Munk modelini uygular. Temel spektrumlar ve renk eşleme tabloları [Spectral.js 3.0.0](third_party/spectral/LICENSE) projesinden alınmıştır (MIT).
 
 **B** fırçayı seçer, **E** silgi modunu değiştirir, **F5** fırça ayarlarını açar. **Tab** panelleri gizler. Serbest çizimde dengeleyici 36 örnekle başlar. Gecikmeyi azaltmak için **Araç Seçenekleri** panelinde örnek sayısını düşürün.
 

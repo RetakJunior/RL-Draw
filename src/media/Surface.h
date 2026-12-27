@@ -10,7 +10,7 @@
 namespace RL
 {
 struct Recipe {
-    bool water = false;
+    bool water = false, mixing = true;
     float diameter = 40, aspect = .65, load = .85, liquid = .35, drag = .55;
     float thickness = .5, viscosity = .7, stiffness = .55, grain = .35;
     float drying = .45, edge = .5, flow = .6, angle = 0;
@@ -20,6 +20,7 @@ struct Tool {
     QPointF last, flex;
     float charge = 1, pickup = 0, heading = 0, carried = 0;
     QRgb stain = 0;
+    float fresh = 0, collected = 0, capacity = 0;
     bool down = false, oriented = false;
 };
 struct Cell {

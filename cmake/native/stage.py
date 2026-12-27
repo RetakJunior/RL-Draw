@@ -56,7 +56,7 @@ for old, new in [('Breeze Dark', 'RL Graphite'), ('49,54,59', '60,60,62'),
     theme = theme.replace(old, new)
 write(share / 'color-schemes/RLGraphite.colors', theme)
 write(data / 'notices.txt', '\n\n'.join(f.read_text(errors='replace') for f in
-      [src / 'COPYING', base / 'aboutdata/LICENSE', base / 'aboutdata/developers.txt',
+      [project / 'third_party/spectral/LICENSE', src / 'COPYING', base / 'aboutdata/LICENSE', base / 'aboutdata/developers.txt',
        base / 'aboutdata/credits.txt', base / 'aboutdata/libraries.txt', base / 'profiles/licenses.txt']))
 generate(data)
 

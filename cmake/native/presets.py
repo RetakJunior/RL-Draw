@@ -105,7 +105,7 @@ def generate(data):
     natural_media(folder)
 
 
-def natural_media(folder):
+def media_families():
     # Per-family defaults: load, liquid, pickup, thickness, viscosity,
     # stiffness, paper tooth, drying rate, edge hardness, flow.
     families = [
@@ -145,20 +145,35 @@ def natural_media(folder):
     }
     keys = 'load liquid drag thickness viscosity stiffness grain drying edge flow'.split()
     for group, (tag, engine, values, brushes) in enumerate(families, 1):
-        names = []
+        brushes_out = []
         for i, (label, diameter, ratio, shape) in enumerate(brushes, 1):
             params = dict(zip(keys, (v/100 for v in values)))
             params.update(diameter=diameter, aspect=ratio/100, shape=shape,
                           paintop=engine, OpacityValue=1, CompositeOp='normal')
             params.update(overrides.get(label, {}))
+            brushes_out.append((label, params))
+        yield group, tag, brushes_out
+
+
+def natural_media(folder):
+    for group, tag, brushes in media_families():
+        names = []
+        for i, (label, params) in enumerate(brushes, 1):
+            engine, diameter, shape = params['paintop'], params['diameter'], params['shape']
             name = 'RL ' + label
             preset = ET.Element('Preset', name=name, paintopid=engine)
             for key, value in params.items():
                 ET.SubElement(preset, 'param', name=key).text = str(value)
-            rows = preview(diameter, params['edge'], .35+.65*params['flow'], ratio/100,
+            rows = preview(diameter, params['edge'], .35+.65*params['flow'], params['aspect'],
                            1-params['grain']*(.7 if shape == 4 else .23), False, .1)
             filename = f'RL_Media_{group:02}_{i:02}.kpp'
             (folder / filename).write_bytes(png(200, rows, ET.tostring(preset)))
             names.append(filename)
         (folder / f'RL_Media_{group:02}.tag').write_text(
             f'[Desktop Entry]\nType=Tag\nResourceType=paintoppreset\nName={tag}\nURL=RL {tag}\nDefault Resources={",".join(names)}\n')
+
+
+if __name__ == '__main__':
+    import json
+    print(json.dumps([dict(name=name, family=family, **params)
+                      for _, family, brushes in media_families() for name, params in brushes]))

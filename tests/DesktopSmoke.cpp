@@ -125,7 +125,8 @@ bool exercise(KisMainWindow *window)
     auto *category=window->findChild<QComboBox *>("rl_brush_category");
     auto *list = window->findChild<QListWidget *>("rl_brush_list");
     auto *water = window->findChild<KisSliderSpinBox *>("rl_water");
-    if (!category || category->count() != 9 || !list || !water)
+    auto *mixing = window->findChild<QAction *>("rl_mixing");
+    if (!category || category->count() != 9 || !list || !water || !mixing || !mixing->isCheckable())
         return false;
     for (int i = 0; i < category->count(); ++i) {
         category->setCurrentIndex(i);
@@ -166,6 +167,15 @@ bool exercise(KisMainWindow *window)
             return false;
         QApplication::setActiveWindow(window);
         canvas->setFocus();
+        if (!mixing->isEnabled())
+            return false;
+        const bool previous = mixing->isChecked();
+        QTest::keyClick(handle, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+        if (mixing->isChecked() == previous)
+            return false;
+        mixing->trigger();
+        if (mixing->isChecked() != previous)
+            return false;
         const QPoint mid = canvas->mapTo(window, canvas->rect().center());
         const auto key = "rldraw-paint-" + view->activeNode()->uuid().toString(QUuid::WithoutBraces);
         QTest::mouseMove(handle, mid - QPoint(25,0), 50);

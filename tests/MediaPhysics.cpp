@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Surface.h"
+#include "Pigment.h"
 #include <QDataStream>
 #include <QElapsedTimer>
 #include <QIODevice>
@@ -91,6 +92,83 @@ void proofSheet(const QString &path)
 
 int main()
 {
+    const auto blue = qRgb(0, 0, 255), yellow = qRgb(255, 255, 0);
+    const auto green = Spectral::mix(blue, yellow, .5f);
+    printf("Blue + yellow: #%06x\n", green & 0xffffff);
+    check(qGreen(green) > qRed(green) + 20 && qGreen(green) > qBlue(green) + 20);
+    check(Spectral::mix(yellow, blue, .5f) == green);
+    check(Spectral::mix(blue, yellow, 0) == blue && Spectral::mix(blue, yellow, 1) == yellow);
+    for (bool water : {false, true}) {
+        // A composite of many imprints must mix in both stroke orders.
+        // Exercise the same source/source-over distinction as the painters.
+        for (int order : {0, 1}) {
+            Recipe r;
+            r.water = water;
+            r.liquid = water ? .94f : .27f;
+            r.load = water ? .63f : .94f;
+            r.drag = water ? .25f : .52f;
+            r.viscosity = water ? .09f : .83f;
+            r.flow = water ? .62f : .88f;
+            r.thickness = .82f;
+            Surface surface;
+            QImage image(120, 80, QImage::Format_ARGB32);
+            image.fill(Qt::transparent);
+            for (int pass = 0; pass < 2; ++pass) {
+                Tool brush;
+                for (int k = -6; k < 6; ++k) {
+                    auto dab = image.copy();
+                    surface.dab(r, brush, {60 + k * 1.2, 40}, 1, {}, pass == order ? yellow : blue,
+                        dab, {}, 1, false, true);
+                    QPainter painter(&image);
+                    if (water) painter.setCompositionMode(QPainter::CompositionMode_Source);
+                    painter.drawImage(0, 0, dab);
+                }
+            }
+            const auto result = image.pixel(60, 40);
+            printf("%s order %d: #%06x\n", water ? "Wash" : "Oil", order, result & 0xffffff);
+            check(qGreen(result) > std::max(qBlue(result), qRed(result)) + 15);
+        }
+        Recipe p;
+        p.water = water;
+        p.liquid = .95f;
+        p.drag = .9f;
+        p.diameter = 24;
+        p.aspect = 1;
+        p.thickness = .8f;
+        Surface patch;
+        Tool first, second;
+        QImage art(96, 64, QImage::Format_ARGB32);
+        art.fill(Qt::transparent);
+        patch.dab(p, first, {25, 32}, 1, {}, blue, art, {}, 1, false, true);
+        // The centre is on bare paper. Only the left bristles catch the blue.
+        patch.dab(p, second, {40, 32}, 1, {}, yellow, art, {}, 1, false, true);
+        check(second.collected > 0 && qBlue(second.stain) > qRed(second.stain));
+        float collected = second.collected;
+        patch.dab(p, second, {76, 32}, 1, {}, yellow, art, {}, 1, false, true);
+        check(second.collected < collected && second.charge < 1);
+        p.mixing = false;
+        patch.dab(p, second, {25, 32}, 1, {}, yellow, art, {}, 1, false, true);
+        check(second.collected == 0 && second.pickup == 0);
+        const QRgb covered = art.pixel(25, 32);
+        if (water) {
+            for (int i = 0; i < 5; ++i) advance(patch, art);
+            check(art.pixel(25, 32) == covered);
+        } else {
+            check(qRed(covered) > 150 && qGreen(covered) > 150 && qBlue(covered) < 60);
+        }
+    }
+    Recipe depleted;
+    depleted.diameter = 12;
+    depleted.load = .05f;
+    depleted.mixing = false;
+    Tool empty;
+    Surface trail;
+    QImage patch(18, 18, QImage::Format_ARGB32);
+    for (int i = 0; i < 300 && empty.charge > 0; ++i) {
+        patch.fill(Qt::transparent);
+        trail.dab(depleted, empty, {9. + i, 9}, 1, {}, blue, patch, {i, 0}, 1, false, true);
+    }
+    check(empty.charge == 0);
     Surface s;
     Recipe oil;
     oil.diameter = 32;

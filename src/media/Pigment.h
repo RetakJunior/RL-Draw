@@ -65,13 +65,18 @@ struct Sample {
 
 template <class Coefficient> inline QRgb reflect(Coefficient coefficient)
 {
-    float x = 0, y = 0, z = 0;
+    // Independent bands can be vectorized on NEON/SSE. Preserve the
+    // original summation order and all 38 wavelengths.
+    float reflectance[bands];
     for (int i = 0; i < bands; ++i) {
         const float k = coefficient(i);
-        const float reflectance = 1 / (1 + k + std::sqrt(k * (k + 2)));
-        x += cieX[i] * reflectance;
-        y += cieY[i] * reflectance;
-        z += cieZ[i] * reflectance;
+        reflectance[i] = 1 / (1 + k + std::sqrt(k * (k + 2)));
+    }
+    float x = 0, y = 0, z = 0;
+    for (int i = 0; i < bands; ++i) {
+        x += cieX[i] * reflectance[i];
+        y += cieY[i] * reflectance[i];
+        z += cieZ[i] * reflectance[i];
     }
     return qRgb(encode(3.240970f * x - 1.537383f * y - .498611f * z),
         encode(-.969244f * x + 1.875968f * y + .041555f * z),
@@ -114,7 +119,19 @@ struct Pickup {
         color |= 0xff000000u;
         if (!first)
             first = color;
-        varied |= first != color;
+        if (!varied && first == color) {
+            mass += amount;
+            return;
+        }
+        if (!varied) {
+            varied = true;
+            accumulate(mass, first);
+        }
+        accumulate(amount, color);
+        mass += amount;
+    }
+    void accumulate(float amount, QRgb color)
+    {
         static thread_local Sample samples[128];
         auto &sample = samples[(color * 2654435761u) >> 25];
         if (sample.key != color)
@@ -123,7 +140,6 @@ struct Pickup {
         for (int i = 0; i < bands; ++i)
             sum[i] += w * sample.ks[i];
         weight += w;
-        mass += amount;
     }
     QRgb color() const
     {

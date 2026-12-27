@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Canvas.h"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QImage>
 #include <QQuickWindow>
@@ -9,6 +10,8 @@
 #include <QTabletEvent>
 #include <QTemporaryDir>
 #include <QTest>
+#include <array>
+#include <cmath>
 
 #define verify(cond)                                                                                         \
     do {                                                                                                     \
@@ -26,6 +29,51 @@ static QQuickItem *findItem(QQuickItem *root, const QString &name)
         if (auto *found = findItem(child, name))
             return found;
     return nullptr;
+}
+
+// Measures the real input-to-layer path. No throttling or event loop sleep,
+// and no display time or GPU presentation in the measurement.
+static bool benchmark(QQuickWindow *window, Canvas *canvas)
+{
+    if (!canvas->create(2048, 2048))
+        return false;
+    canvas->setPaper(int(RL::Paper::ColdPress));
+    for (const auto tip : { 0, 12 }) {
+        for (int width : { 9, 64, 114 }) {
+            for (bool mix : { false, true }) {
+                canvas->setMixing(mix);
+                canvas->configure(tip, width, 1, QColor("#17171d"), false, .92);
+                auto send = [&](QEvent::Type type, QPointF point) {
+                    QMouseEvent e(type, point, point, window->mapToGlobal(point),
+                        type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                        type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+                    QCoreApplication::sendEvent(window, &e);
+                };
+                constexpr int count = 64;
+                std::array<double, count> costs;
+                QPointF pos(52, 370);
+                send(QEvent::MouseButtonPress, pos);
+                if (!canvas->drawing())
+                    return false;
+                for (int i = 0; i < count; ++i) {
+                    pos = { 52. + 4 * (i + 1), 370. + 35 * std::sin((i + 1) * .087) };
+                    QElapsedTimer timer;
+                    timer.start();
+                    send(QEvent::MouseMove, pos);
+                    costs[i] = timer.nsecsElapsed() / 1.e6;
+                }
+                send(QEvent::MouseButtonRelease, pos);
+                if (!canvas->canUndo() || canvas->drawing())
+                    return false;
+                std::sort(costs.begin(), costs.end());
+                printf("%s %3d mixing=%d CPU median %.3f ms p95 %.3f ms\n", tip ? "water" : "oil  ", width,
+                    int(mix), costs[count / 2], costs[count * 95 / 100]);
+                canvas->undo();
+            }
+        }
+    }
+    canvas->setMixing(true);
+    return canvas->closeDocument();
 }
 
 int smoke(QQuickWindow *window)
@@ -57,7 +105,11 @@ int smoke(QQuickWindow *window)
     verify(click("homeNew"));
     verify(window->property("panel") == "new");
     verify(screenshot("new"));
+    verify(canvas->paper() == int(RL::Paper::ColdPress) && canvas->papers().size() == 4);
+    verify(click("paperPicker") && screenshot("surfaces"));
+    verify(click("paper2") && canvas->paper() == int(RL::Paper::Rough));
     verify(click("customCreate"));
+    verify(canvas->paper() == int(RL::Paper::Rough));
     verify(canvas->sheet() == QSize(2000, 2000));
     verify(window->property("page") == "draw" && canvas->isVisible());
     verify(screenshot("editor"));
@@ -69,8 +121,31 @@ int smoke(QQuickWindow *window)
     QTest::keyClick(window, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
     QTest::qWait(40);
     verify(canvas->mixing());
+    verify(click("drawingMenu") && click("paperPicker") && click("paper0"));
+    verify(canvas->paper() == int(RL::Paper::HotPress));
+    window->setProperty("panel", "");
+    canvas->undo();
+    verify(canvas->paper() == int(RL::Paper::Rough));
+    canvas->redo();
+    verify(canvas->paper() == int(RL::Paper::HotPress));
+    verify(canvas->closeDocument());
+    // A 0.3.0 project ends at the last layer without a surface ID.
+    const QString key = canvas->gallery().first().toMap().value("id").toString();
+    QFile legacy(
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/projects/" + key + ".rld");
+    verify(legacy.open(QIODevice::ReadWrite));
+    const auto length = legacy.size();
+    verify(legacy.seek(length - 1) && legacy.write(QByteArray(1, char(99))) == 1);
+    legacy.close();
+    {
+        const QSignalBlocker silent(canvas);
+        verify(!canvas->open(key));
+    }
+    verify(legacy.resize(length - 1));
+    verify(canvas->open(key) && canvas->paper() == int(RL::Paper::ColdPress));
     verify(canvas->closeDocument());
     verify(canvas->create(384, 384));
+    verify(canvas->paper() == int(RL::Paper::Rough));
     auto *device = QTest::createTouchDevice();
     const QPoint a(140, 310), b(229, 365), c(178, 321);
     QTest::qWait(50);
@@ -142,6 +217,8 @@ int smoke(QQuickWindow *window)
     verify(!canvas->visibleLayer(1) && projected() == draw);
     canvas->redo();
     verify(canvas->visibleLayer(1));
+    canvas->setPaper(int(RL::Paper::Linen));
+    verify(canvas->paper() == int(RL::Paper::Linen));
     emit qGuiApp->applicationStateChanged(Qt::ApplicationInactive);
     const auto saved = projected();
     {
@@ -151,7 +228,7 @@ int smoke(QQuickWindow *window)
             if (data.value("title") == "Çizim 2")
                 verify(reopened.open(data["id"].toString()));
         }
-        verify(reopened.layerCount() == 2);
+        verify(reopened.layerCount() == 2 && reopened.paper() == int(RL::Paper::Linen));
         const auto path = dir.filePath("background.png");
         reopened.exportPng(QUrl::fromLocalFile(path));
         verify(QImage(path).convertToFormat(saved.format()) == saved);
@@ -171,10 +248,16 @@ int smoke(QQuickWindow *window)
     window->resize(844, 390);
     verify(screenshot("landscape"));
     verify(canvas->width() > 400 && canvas->height() > 200);
+    verify(click("drawingMenu") && click("paperPicker") && screenshot("landscape-surfaces"));
+    window->setProperty("panel", "");
     window->resize(320, 640);
     for (const auto &panel : { "brush", "color", "layers", "settings", "menu", "about" }) {
         window->setProperty("panel", panel);
         verify(screenshot(panel));
+        if (window->property("panel") == "settings") {
+            verify(click("fpsToggle") && canvas->showFps());
+            verify(click("fpsToggle") && !canvas->showFps());
+        }
     }
     window->setProperty("panel", "");
     verify(canvas->closeDocument());
@@ -186,6 +269,7 @@ int smoke(QQuickWindow *window)
     window->setProperty("page", "draw");
     window->resize(390, 844);
     QTest::qWait(100);
+    canvas->setPaper(int(RL::Paper::ColdPress));
     verify(canvas->create(384, 384));
     const auto stroke = [&](int preset, QColor color, QPoint from, QPoint to) {
         canvas->configure(preset, 54, 1, color, false, .92);
@@ -212,6 +296,58 @@ int smoke(QQuickWindow *window)
         verify(std::abs(qGreen(overlay) - qRed(overlay)) < 10);
     }
     verify(canvas->closeDocument());
+    // Reproduce a long 9 px dark stroke with mixing off. Every column must
+    // still have dark paint even after the brush has travelled many diameters.
+    verify(canvas->create(640, 640));
+    canvas->setMixing(false);
+    const auto wave = [&](int tip, int width, QColor ink, int base) {
+        canvas->configure(tip, width, 1, ink, false, .92);
+        for (int j = 0; j <= 52; ++j) {
+            const auto pos = QPoint(39 + 6 * j, base + qRound(24 * std::sin(j * .22)));
+            if (!j)
+                QTest::mousePress(window, Qt::LeftButton, {}, pos);
+            else
+                QTest::mouseMove(window, pos, 1);
+            if (j == 52)
+                QTest::mouseRelease(window, Qt::LeftButton, {}, pos);
+        }
+    };
+    wave(0, 9, QColor("#17171d"), 228);
+    wave(1, 54, QColor("#b84835"), 310);
+    wave(2, 45, QColor("#125c82"), 391);
+    wave(12, 65, QColor("#244dc7"), 474);
+    const auto waves = projected();
+    verify(waves.save("strokes.png"));
+    for (int x = 70; x < 570; ++x) {
+        int minimum = 255;
+        for (int y = 15; y < 163; ++y)
+            minimum = std::min(minimum, qGray(waves.pixel(x, y)));
+        verify(minimum < 95);
+    }
+    // Let the asynchronous writer complete, reopen from the on-disk snapshot.
+    bool written = false;
+    auto connection = QObject::connect(canvas, &Canvas::galleryChanged, [&] { written = true; });
+    for (int i = 0; i < 60 && !written; ++i)
+        QTest::qWait(50);
+    QObject::disconnect(connection);
+    verify(written);
+    const auto savedKey = canvas->gallery().first().toMap().value("id").toString();
+    {
+        Canvas copy;
+        verify(copy.open(savedKey));
+        const auto png = dir.filePath("autosave.png");
+        copy.exportPng(QUrl::fromLocalFile(png));
+        verify(QImage(png).convertToFormat(waves.format()) == waves);
+    }
+    canvas->configure(0, 60, 1, Qt::black, true, 0);
+    QTest::mouseClick(window, Qt::LeftButton, {}, { 39, 228 });
+    verify(projected() != waves);
+    canvas->undo();
+    verify(projected() == waves);
+    verify(canvas->closeDocument());
+    if (qEnvironmentVariableIsSet("RL_MOBILE_BENCH"))
+        verify(benchmark(window, canvas));
+    canvas->setMixing(false);
     Canvas restored;
     verify(!restored.mixing());
     verify(!canvas->create(9000, 9000));

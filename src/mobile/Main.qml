@@ -136,7 +136,7 @@ Window {
                 }
             }
             Label {
-                text: "Sürüm 0.3.0"
+                text: "Sürüm 0.4.0"
                 font.pixelSize: 12
                 color: app.subtle
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -230,6 +230,18 @@ Window {
                 onMessage: text => toast.show(text)
             }
             Rectangle {
+                enabled: false
+                visible: canvas.showFps && !app.hiddenTools
+                anchors { left: canvas.left; top: canvas.top; margins: 8 }
+                width: 73; height: 26; radius: 6
+                color: "#dc242429"
+                Label {
+                    anchors.centerIn: parent
+                    font.pixelSize: 13
+                    text: (canvas.fps || "–") + " FPS"
+                }
+            }
+            Rectangle {
                 id: topBar
                 width: parent.width
                 height: app.hiddenTools ? 0 : 56
@@ -266,7 +278,7 @@ Window {
                         visible: parent.parent.width >= 315
                         onClicked: canvas.fit()
                     }
-                    ActionButton { icon: "more"; solid: true; round: true; hint: "Çizim menüsü"; onClicked: app.panel = "menu" }
+                    ActionButton { objectName: "drawingMenu"; icon: "more"; solid: true; round: true; hint: "Çizim menüsü"; onClicked: app.panel = "menu" }
                 }
             }
             Rectangle {
@@ -465,6 +477,69 @@ Window {
         }
         MouseArea { id: hit; anchors.fill: parent; onClicked: entry.activated() }
     }
+    component PaperPicker: Column {
+        id: picker
+        width: parent.width
+        spacing: 3
+        property bool expanded: false
+        MenuRow {
+            objectName: "paperPicker"
+            height: app.landscape ? 48 : 54
+            icon: "paper"
+            title: "Yüzey"
+            detail: canvas.papers[canvas.paper] + (picker.expanded ? "  ▴" : "  ▾")
+            onActivated: picker.expanded = !picker.expanded
+        }
+        Repeater {
+            model: picker.expanded ? canvas.papers : []
+            Rectangle {
+                required property string modelData
+                required property int index
+                objectName: "paper" + index
+                width: picker.width
+                height: app.landscape && picker.width >= 340 ? 58 : 66
+                radius: 7
+                color: tap.pressed ? "#536581" : canvas.paper === index ? "#435471" : "#29292c"
+                Accessible.role: Accessible.RadioButton
+                Accessible.name: modelData
+                Accessible.checked: canvas.paper === index
+                Accessible.onPressAction: choose()
+                function choose() {
+                    canvas.paper = index
+                    picker.expanded = false
+                }
+                Image {
+                    source: "image://paper/" + index
+                    x: 10; width: 80; height: 44
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Column {
+                    x: 102
+                    width: parent.width - 138
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
+                    Label { text: modelData; width: parent.width; elide: Text.ElideRight }
+                    Label {
+                        text: ["Pürüzsüz · az emici", "İnce doku · orta emici",
+                            "Derin doku · çok emici", "Dokuma · az emici"][index]
+                        font.pixelSize: 12
+                        color: "#c7ceda"
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                    }
+                }
+                Image {
+                    visible: canvas.paper === index
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 20; height: 20
+                    source: "qrc:/icons/check.svg"
+                }
+                MouseArea { id: tap; anchors.fill: parent; onClicked: parent.choose() }
+            }
+        }
+    }
     Component {
         id: newPage
         Column {
@@ -474,6 +549,7 @@ Window {
                 icon: "image"
                 onActivated: importDialog.open()
             }
+            PaperPicker {}
             Label { text: "Özel boyut (px)"; x: 12; height: 38; color: app.subtle; font.pixelSize: 13 }
             Row {
                 width: parent.width
@@ -533,6 +609,7 @@ Window {
         id: menuPage
         Column {
             spacing: 3
+            PaperPicker {}
             MenuRow { icon: "export"; title: "PNG olarak kaydet"; onActivated: { app.panel = ""; exportDialog.open() } }
             MenuRow { icon: "fit"; title: "Tuvali sığdır"; detail: canvas.sheet.width + " × " + canvas.sheet.height
                 onActivated: { canvas.fit(); app.panel = "" } }
@@ -677,6 +754,13 @@ Window {
                     selected: canvas.qualityLevel === index
                     onActivated: canvas.setQuality(index)
                 }
+            }
+            MenuRow {
+                objectName: "fpsToggle"
+                title: "FPS göstergesi"
+                detail: canvas.showFps ? "Açık" : "Kapalı"
+                selected: canvas.showFps
+                onActivated: canvas.showFps = !canvas.showFps
             }
             MenuRow { icon: "info"; title: "Açık kaynak lisansları"; onActivated: app.panel = "about" }
         }

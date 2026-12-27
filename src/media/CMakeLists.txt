@@ -18,5 +18,5 @@ endif()
 
 # Optimize the inner pixel loops independently of the desktop's build flags.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    set_source_files_properties(Surface.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Release>:-O3>")
+    set_source_files_properties(Surface.cpp PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Release>:-O3;-fno-math-errno>")
 endif()

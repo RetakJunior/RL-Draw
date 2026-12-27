@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "Surface.h"
+#include "DocumentPaper.h"
 #include <KisDocument.h>
 #include <KisInterstrokeData.h>
 #include <KisInterstrokeDataFactory.h>
@@ -166,26 +167,7 @@ namespace
     void prepare(Batch &batch, KisPaintDeviceSP device, QRect bounds)
     {
         const auto &s = batch.surface;
-        QSet<QPoint> keys = s.active;
-        for (const auto &k : s.active) {
-            const auto tile = s.tiles.value(k);
-            if (!tile)
-                continue;
-            for (int dy : { -1, 1 })
-                for (int dx : { -1, 1 })
-                    if (tile->cells[(dy > 0 ? (N - 1) * N : 0) + (dx > 0 ? N - 1 : 0)].mobility)
-                        keys.insert(k + QPoint(dx * N, dy * N));
-            for (int j = 0; j < N; ++j) {
-                if (tile->cells[j].mobility)
-                    keys.insert(k + QPoint(0, -N));
-                if (tile->cells[(N - 1) * N + j].mobility)
-                    keys.insert(k + QPoint(0, N));
-                if (tile->cells[j * N].mobility)
-                    keys.insert(k + QPoint(-N, 0));
-                if (tile->cells[j * N + N - 1].mobility)
-                    keys.insert(k + QPoint(N, 0));
-            }
-        }
+        const auto keys = s.simulationTiles();
         auto &jobs = batch.jobs;
         jobs.reserve(keys.size());
         for (const auto &k : keys) {
@@ -260,15 +242,16 @@ namespace
                 return;
             }
             const auto bounds = image->bounds();
+            const auto paper = documentPaper(image);
             auto batch = std::make_shared<Batch>();
             batch->surface = state->surface;
             prepare(*batch, dev, bounds);
             image->unlock();
-            QtConcurrent::map(batch->jobs, [batch, bounds](Frame &job) {
-                evolve(job, batch->surface.tiles, bounds);
+            QtConcurrent::map(batch->jobs, [batch, bounds, paper](Frame &job) {
+                evolve(job, batch->surface.tiles, bounds, paper);
             }).then([batch] {
                   finish(*batch);
-              }).then(qApp, [device, pending, batch, bounds, valid] {
+              }).then(qApp, [device, pending, batch, bounds, paper, valid] {
                 const auto dev = device.toStrongRef();
                 const auto node = pending->node.toStrongRef();
                 auto image = node ? node->image().toStrongRef() : KisImageSP();
@@ -281,7 +264,8 @@ namespace
                 const auto state = dev->interstrokeData().dynamicCast<State>();
                 if (valid(dev, node, state) && image->bounds() == bounds) {
                     ++pending->generation;
-                    commit(*state, *pending, dev, *batch);
+                    if (documentPaper(image) == paper)
+                        commit(*state, *pending, dev, *batch);
                     if (!state->surface.active.isEmpty())
                         schedule(device, pending);
                 }
@@ -444,7 +428,7 @@ namespace
         float opacity;
 
     public:
-        MediaOp(KisPaintOpSettingsSP config, KisPainter *painter, KisNodeSP node, KisImageSP)
+        MediaOp(KisPaintOpSettingsSP config, KisPainter *painter, KisNodeSP node, KisImageSP image)
             : KisPaintOp(painter)
             , layer(node)
             , scratch(new KisPaintDevice(KoColorSpaceRegistry::instance()->rgb8()))
@@ -452,6 +436,7 @@ namespace
             // Capture the UI preference once per stroke, including for cloned presets.
             QSettings media(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
                     + "/media.ini", QSettings::IniFormat);
+            p.paper = documentPaper(image ? image : node ? node->image().toStrongRef() : KisImageSP());
             p.mixing = media.value("mixing", true).toBool();
             p.water = config->getString("paintop") == "rlwater";
             p.diameter = qBound(1., config->paintOpSize(), 600.);

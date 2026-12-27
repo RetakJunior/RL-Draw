@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "Surface.h"
 #include "Pigment.h"
+#include "Surface.h"
 #include <QDataStream>
 #include <QElapsedTimer>
 #include <QIODevice>
@@ -19,7 +19,7 @@ using namespace RL;
 
 namespace
 {
-void advance(Surface &s, QImage &image)
+void advance(Surface &s, QImage &image, Paper paper = Paper::ColdPress)
 {
     Tiles next;
     QPainter painter(&image);
@@ -30,13 +30,98 @@ void advance(Surface &s, QImage &image)
             Frame frame;
             frame.origin = { x, y };
             frame.halo = old.copy(x - 1, y - 1, 34, 34);
-            evolve(frame, s.tiles, image.rect());
+            evolve(frame, s.tiles, image.rect(), paper);
             if (frame.wet || frame.relief)
                 next.insert(frame.origin, frame.next);
             if (frame.changed)
                 painter.drawImage(frame.origin, frame.result);
         }
     s.tiles = next;
+}
+
+int paperTests()
+{
+    constexpr int size = 64, area = size * size;
+    std::array<int, 4> contacts {}, moisture {}, retained {};
+    QImage sheet(size, size, QImage::Format_ARGB32);
+    const auto ink = qRgb(28, 68, 144);
+    for (int id = 0; id < 4; ++id) {
+        const auto paper = Paper(id);
+        // Tile borders, including negative coordinates, must agree after eviction.
+        const auto left = PaperMap::get(paper, { -32, 0 });
+        PaperMap::get(paper, { 480, 0 });
+        const auto &right = PaperMap::get(paper, { 0, 0 });
+        for (int y = -1; y <= 32; ++y) {
+            check(left.at(32, y).elevation == right.at(0, y).elevation);
+            check(left.at(31, y).porosity == right.at(-1, y).porosity);
+        }
+        Recipe tip;
+        tip.paper = paper;
+        tip.water = true;
+        tip.diameter = 180;
+        tip.aspect = 1;
+        tip.liquid = 0;
+        tip.grain = .5f;
+        Tool dry;
+        Surface imprint;
+        sheet.fill(Qt::transparent);
+        imprint.dab(tip, dry, { 32, 32 }, 1, {}, ink, sheet, {}, 1, false, true);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
+                const auto &map = PaperMap::get(paper, { x & -32, y & -32 });
+                const float h = map.at(x & 31, y & 31).height();
+                bool touched = qAlpha(sheet.pixel(x, y)) > 0;
+                check(!touched || h > .42f);
+                check(touched || h < .62f);
+                contacts[id] += touched;
+            }
+        // A saturated wash settles more pigment in recesses than on raised fibres.
+        Surface wash;
+        Tool wet;
+        tip.liquid = 1;
+        sheet.fill(Qt::transparent);
+        wash.dab(tip, wet, { 32, 32 }, 1, {}, ink, sheet, {}, 1, false, true);
+        double depthMass = 0;
+        for (auto it = wash.tiles.begin(); it != wash.tiles.end(); ++it) {
+            const auto &map = PaperMap::get(paper, it.key());
+            auto &tile = *it.value();
+            check(tile.water.size() == 1024);
+            double relief = 0, total = 0;
+            for (int i = 0; i < 1024; ++i) {
+                const float depth = 1 - map.at(i % 32, i / 32).height();
+                moisture[id] += tile.cells[i].wet;
+                const float mass = tile.water[i].mobile;
+                relief += depth;
+                total += mass;
+                depthMass += depth * mass;
+                // Replace by a uniform film to test downhill transport independently.
+                tile.cells[i] = { 205, 0, 6, 180 };
+                tile.water[i] = { 0, ink, 0, 1.f, 0 };
+            }
+            depthMass -= relief * total / 1024;
+        }
+        check(depthMass > 0);
+        advance(wash, sheet, paper);
+        double mass = 0, downhill = 0;
+        for (auto it = wash.tiles.cbegin(); it != wash.tiles.cend(); ++it) {
+            const auto &map = PaperMap::get(paper, it.key());
+            const auto &tile = *it.value();
+            for (int i = 0; i < 1024; ++i) {
+                auto f = map.at(i % 32, i / 32);
+                const auto &w = tile.water.at(i);
+                mass += w.mobile + w.fixed;
+                downhill += (1 - f.height()) * (w.mobile + w.fixed - 1);
+                retained[id] += tile.cells[i].wet;
+            }
+        }
+        check(std::abs(mass - area) < .001 && downhill > 0);
+        printf("Paper %d: %d dry contacts, %.1f mean water, %.3f downhill, %.1f retained\n", id, contacts[id],
+            double(moisture[id]) / area, downhill, double(retained[id]) / area);
+    }
+    check(contacts[0] > contacts[1] && contacts[0] > contacts[2] && contacts[2] != contacts[3]);
+    check(moisture[0] > moisture[1] && moisture[1] > moisture[2]);
+    check(retained[0] > retained[1] && retained[1] > retained[2]);
+    return 0;
 }
 
 QImage proof(float liquid, bool oil = false, int shape = 0)
@@ -65,7 +150,7 @@ QImage proof(float liquid, bool oil = false, int shape = 0)
             const QPointF point(29 + 262 * t, 60 + 32 * i + 24 * std::cos(5 * t + i * .6));
             const auto rect = QRect(point.toPoint() - QPoint(54, 54), QSize(108, 108));
             auto pixels = image.copy(rect);
-            s.dab(p, tool, point, pressure, { }, color, pixels, rect.topLeft(), 1, false, true);
+            s.dab(p, tool, point, pressure, {}, color, pixels, rect.topLeft(), 1, false, true);
             QPainter painter(&image);
             if (!oil)
                 painter.setCompositionMode(QPainter::CompositionMode_Source);
@@ -92,16 +177,17 @@ void proofSheet(const QString &path)
 
 int main()
 {
+    check(paperTests() == 0);
     const auto blue = qRgb(0, 0, 255), yellow = qRgb(255, 255, 0);
     const auto green = Spectral::mix(blue, yellow, .5f);
     printf("Blue + yellow: #%06x\n", green & 0xffffff);
     check(qGreen(green) > qRed(green) + 20 && qGreen(green) > qBlue(green) + 20);
     check(Spectral::mix(yellow, blue, .5f) == green);
     check(Spectral::mix(blue, yellow, 0) == blue && Spectral::mix(blue, yellow, 1) == yellow);
-    for (bool water : {false, true}) {
+    for (bool water : { false, true }) {
         // A composite of many imprints must mix in both stroke orders.
         // Exercise the same source/source-over distinction as the painters.
-        for (int order : {0, 1}) {
+        for (int order : { 0, 1 }) {
             Recipe r;
             r.water = water;
             r.liquid = water ? .94f : .27f;
@@ -117,10 +203,11 @@ int main()
                 Tool brush;
                 for (int k = -6; k < 6; ++k) {
                     auto dab = image.copy();
-                    surface.dab(r, brush, {60 + k * 1.2, 40}, 1, {}, pass == order ? yellow : blue,
-                        dab, {}, 1, false, true);
+                    surface.dab(r, brush, { 60 + k * 1.2, 40 }, 1, {}, pass == order ? yellow : blue, dab, {},
+                        1, false, true);
                     QPainter painter(&image);
-                    if (water) painter.setCompositionMode(QPainter::CompositionMode_Source);
+                    if (water)
+                        painter.setCompositionMode(QPainter::CompositionMode_Source);
                     painter.drawImage(0, 0, dab);
                 }
             }
@@ -139,36 +226,55 @@ int main()
         Tool first, second;
         QImage art(96, 64, QImage::Format_ARGB32);
         art.fill(Qt::transparent);
-        patch.dab(p, first, {25, 32}, 1, {}, blue, art, {}, 1, false, true);
+        patch.dab(p, first, { 25, 32 }, 1, {}, blue, art, {}, 1, false, true);
         // The centre is on bare paper. Only the left bristles catch the blue.
-        patch.dab(p, second, {40, 32}, 1, {}, yellow, art, {}, 1, false, true);
+        patch.dab(p, second, { 40, 32 }, 1, {}, yellow, art, {}, 1, false, true);
         check(second.collected > 0 && qBlue(second.stain) > qRed(second.stain));
         float collected = second.collected;
-        patch.dab(p, second, {76, 32}, 1, {}, yellow, art, {}, 1, false, true);
-        check(second.collected < collected && second.charge < 1);
+        patch.dab(p, second, { 76, 32 }, 1, {}, yellow, art, {}, 1, false, true);
+        check(second.collected < collected && second.distance > 0);
         p.mixing = false;
-        patch.dab(p, second, {25, 32}, 1, {}, yellow, art, {}, 1, false, true);
+        patch.dab(p, second, { 25, 32 }, 1, {}, yellow, art, {}, 1, false, true);
         check(second.collected == 0 && second.pickup == 0);
         const QRgb covered = art.pixel(25, 32);
         if (water) {
-            for (int i = 0; i < 5; ++i) advance(patch, art);
+            for (int i = 0; i < 5; ++i)
+                advance(patch, art);
             check(art.pixel(25, 32) == covered);
         } else {
             check(qRed(covered) > 150 && qGreen(covered) > 150 && qBlue(covered) < 60);
         }
     }
-    Recipe depleted;
-    depleted.diameter = 12;
-    depleted.load = .05f;
-    depleted.mixing = false;
-    Tool empty;
-    Surface trail;
-    QImage patch(18, 18, QImage::Format_ARGB32);
-    for (int i = 0; i < 300 && empty.charge > 0; ++i) {
-        patch.fill(Qt::transparent);
-        trail.dab(depleted, empty, {9. + i, 9}, 1, {}, blue, patch, {i, 0}, 1, false, true);
+    // A 9 px tip must keep painting no matter how far it travels. Only a
+    // wash becomes slightly lighter, and its concentration has a lower bound.
+    for (bool water : { false, true }) {
+        Recipe tip;
+        tip.diameter = 9;
+        tip.water = water;
+        tip.mixing = false;
+        tip.aspect = 1;
+        tip.grain = 0;
+        tip.liquid = .55f;
+        Tool tool;
+        Surface trail;
+        QImage patch(16, 16, QImage::Format_ARGB32);
+        int initial = 0, tail = 0;
+        for (int i = 0; i <= 4096; ++i) {
+            patch.fill(Qt::transparent);
+            const int x = std::abs(i % 64 - 32); // Compare at the same fibre on every pass.
+            trail.dab(tip, tool, { 8. + x, 8 }, 1, {}, blue, patch, { x, 0 }, 1, false, true);
+            const int alpha = qAlpha(patch.pixel(8, 8));
+            check(alpha > 0);
+            if (i == 64)
+                initial = alpha;
+            if (i == 2048)
+                tail = alpha;
+            if (i == 4096) {
+                check(alpha == tail);
+                check(water ? (tail < initial && tail >= initial * .8f) : tail == initial);
+            }
+        }
     }
-    check(empty.charge == 0);
     Surface s;
     Recipe oil;
     oil.diameter = 32;
@@ -177,7 +283,7 @@ int main()
     QImage sheet(64, 64, QImage::Format_ARGB32);
     const auto paint = [&](float force) {
         sheet.fill(qRgb(10, 60, 180));
-        s.dab(oil, brush, { 32, 32 }, force, { }, qRgb(235, 168, 34), sheet, { }, 1, false, true);
+        s.dab(oil, brush, { 32, 32 }, force, {}, qRgb(235, 168, 34), sheet, {}, 1, false, true);
         int covered = 0;
         for (int i = 0; i < 64 * 64; ++i)
             covered += qAlpha(reinterpret_cast<QRgb *>(sheet.bits())[i]) != 0;
@@ -217,7 +323,7 @@ int main()
         buf.fill(Qt::transparent);
         Surface relief;
         Tool tool;
-        relief.dab(flat, tool, { 32.25 + offset, 32.25 + offset }, 1, { }, qRgb(90, 160, 70), buf,
+        relief.dab(flat, tool, { 32.25 + offset, 32.25 + offset }, 1, {}, qRgb(90, 160, 70), buf,
             { offset, offset }, 1, false, true);
         return buf;
     };
@@ -252,7 +358,7 @@ int main()
     Surface painted;
     Tool wetTool;
     sheet.fill(Qt::transparent);
-    painted.dab(wash, wetTool, { 31.5, 32.5 }, 1, { }, qRgb(25, 56, 174), sheet, { }, 1, false, true);
+    painted.dab(wash, wetTool, { 31.5, 32.5 }, 1, {}, qRgb(25, 56, 174), sheet, {}, 1, false, true);
     const int dryOpacity = qAlpha(sheet.pixel(31, 32));
     for (const auto &tile : painted.tiles)
         for (const auto &cell : tile->cells)
@@ -261,16 +367,16 @@ int main()
     sheet.fill(Qt::transparent);
     wash.liquid = 1;
     wash.viscosity = .05;
-    wetTool = { };
-    painted.dab(wash, wetTool, { 31.5, 32.5 }, 1, { }, qRgb(25, 56, 174), sheet, { }, 1, false, true);
+    wetTool = {};
+    painted.dab(wash, wetTool, { 31.5, 32.5 }, 1, {}, qRgb(25, 56, 174), sheet, {}, 1, false, true);
     check(qAlpha(sheet.pixel(31, 32)) < dryOpacity);
     check(restored.restore(painted.pack(), sheet.rect()));
     auto wetImage = sheet;
     advance(painted, sheet);
     advance(restored, wetImage);
     check(sheet == wetImage);
-    wetTool = { };
-    painted.dab(wash, wetTool, { 31.5, 32.5 }, 1, { }, qRgb(234, 45, 68), sheet, { }, 1, false, true);
+    wetTool = {};
+    painted.dab(wash, wetTool, { 31.5, 32.5 }, 1, {}, qRgb(234, 45, 68), sheet, {}, 1, false, true);
     const auto mixed = sheet.pixel(31, 32);
     check(qBlue(mixed) > 68 && qRed(mixed) > 25);
     Recipe knife = oil;
@@ -281,7 +387,7 @@ int main()
     Surface impasto;
     Tool scraper;
     impasto.edit({ 0, 0 }).cells[31 + 31 * 32] = { 220, 210, 3, 0 };
-    impasto.dab(knife, scraper, { 31.5, 31.5 }, 1, { }, qRgb(123, 100, 90), sheet, { }, 1, false, true);
+    impasto.dab(knife, scraper, { 31.5, 31.5 }, 1, {}, qRgb(123, 100, 90), sheet, {}, 1, false, true);
     check(impasto.tiles[QPoint(0, 0)]->cells[31 + 31 * 32].height < 210 && scraper.carried > 0);
 
     // At a four-tile corner every outgoing pigment flux must have a matching receiver.

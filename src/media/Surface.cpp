@@ -3,9 +3,11 @@
 #include "Pigment.h"
 #include <QDataStream>
 #include <QIODevice>
+#include <QVarLengthArray>
 #include <QtEndian>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace RL
 {
@@ -19,6 +21,31 @@ namespace
     inline float unit(float x)
     {
         return std::clamp(x, 0.f, 1.f);
+    }
+    inline float smooth(float x)
+    {
+        x = unit(x);
+        return x * x * (3 - 2 * x);
+    }
+    // Integral of smoothstep, including its constant tails. Average the
+    // contact over the segment so the leading edge doesn't print stamp rings.
+    inline float integratedEdge(float x)
+    {
+        if (x <= 0)
+            return 0;
+        if (x >= 1)
+            return x - .5f;
+        return x * x * x * (1 - .5f * x);
+    }
+    inline float sweptEdge(float a, float b)
+    {
+        if (a >= 1 && b >= 1)
+            return 1;
+        if (a <= 0 && b <= 0)
+            return 0;
+        if (std::abs(a - b) < .002f)
+            return smooth(.5f * (a + b));
+        return unit((integratedEdge(a) - integratedEdge(b)) / (a - b));
     }
     inline float tooth(int x, int y)
     {
@@ -38,15 +65,48 @@ namespace
         return std::lerp(std::lerp(tooth(i, j), tooth(i + 1, j), u),
             std::lerp(tooth(i, j + 1), tooth(i + 1, j + 1), u), v);
     }
-    float paperAt(int x, int y)
+    Fibre paperAt(Paper type, int x, int y)
     {
-        return .42f * tooth(x, y) + .33f * noise(x, y, 4) + .25f * noise(x, y, 13);
+        const float speck = tooth(x, y) - .5f;
+        const float sizing = noise(x, y, 17) - .5f;
+        float height = .5f, absorption = .5f;
+        switch (type) {
+        case Paper::HotPress:
+            height = .55f + .15f * speck + .10f * (noise(x, y, 3) - .5f);
+            absorption = .27f + .16f * sizing - .10f * speck;
+            break;
+        case Paper::ColdPress:
+            height = .42f * (speck + .5f) + .33f * noise(x, y, 4) + .25f * noise(x, y, 13);
+            absorption = .56f + .29f * sizing + .37f * (.5f - height);
+            break;
+        case Paper::Rough:
+            height = .5f + .19f * speck + .57f * (noise(x, y, 3) - .5f) + .88f * (noise(x, y, 9) - .5f)
+                + .34f * sizing;
+            absorption = .73f + .26f * (.5f - height) + .19f * (noise(x, y, 5) - .5f);
+            break;
+        case Paper::Linen: {
+            // Rounded yarns cross alternately above and below each other.
+            const float u = (x + .9f * sizing) / 6.f;
+            const float v = (y + .8f * (noise(x, y, 23) - .5f)) / 7.f;
+            const int i = int(std::floor(u)), j = int(std::floor(v));
+            const float dx = 2.f * (u - i) - 1, dy = 2.f * (v - j) - 1;
+            const float warp = 1 - dx * dx, weft = 1 - dy * dy;
+            const float cross = ((i ^ j) & 1) ? warp : weft;
+            height = .06f + .54f * cross + .31f * std::abs(warp - weft) + .16f * speck;
+            absorption = .22f + .24f * (1 - warp * weft) + .12f * sizing;
+            break;
+        }
+        }
+        return { quint8(byte(255 * height)), quint8(byte(255 * absorption)) };
     }
-    QRgb over(QRgb base, QRgb color, float mass)
+    inline QRgb composite(QRgb base, QRgb color, float opacity)
     {
-        if (mass <= 0.f)
+        if (opacity <= 0.f)
             return base;
-        const float opacity = 1.f - std::exp(-mass);
+        if (opacity >= 1.f)
+            return color | 0xff000000u;
+        if (!qAlpha(base))
+            return (color & 0xffffffu) | (QRgb(byte(opacity * 255)) << 24);
         const float a = opacity + (1.f - opacity) * qAlpha(base) / 255.f;
         if (a < .00001f)
             return base;
@@ -54,6 +114,10 @@ namespace
         return qRgba(byte(std::lerp(float(qRed(base)), float(qRed(color)), k)),
             byte(std::lerp(float(qGreen(base)), float(qGreen(color)), k)),
             byte(std::lerp(float(qBlue(base)), float(qBlue(color)), k)), byte(a * 255));
+    }
+    inline QRgb over(QRgb base, QRgb color, float mass)
+    {
+        return mass <= 0.f ? base : composite(base, color, 1.f - std::exp(-mass));
     }
     QRgb render(const Wash &w)
     {
@@ -94,6 +158,30 @@ namespace
         return (y & (N - 1)) * N + (x & (N - 1));
     }
 }
+const PaperMap &PaperMap::get(Paper paper, QPoint origin)
+{
+    // A bounded, lazily allocated cache. Neighboring blocks always sample the
+    // same absolute coordinates, including negative brush fringes.
+    struct Entry {
+        QPoint origin;
+        Paper paper;
+        PaperMap map;
+    };
+    static thread_local std::unique_ptr<Entry> cache[8][16];
+    auto &slot = cache[(origin.y() / side) & 7][(origin.x() / side) & 15];
+    if (slot && slot->origin == origin && slot->paper == paper)
+        return slot->map;
+    if (!slot)
+        slot.reset(new Entry);
+    slot->origin = origin;
+    slot->paper = paper;
+    Fibre *pixel = slot->map.cells;
+    for (int y = -1; y <= side; ++y)
+        for (int x = -1; x <= side; ++x)
+            *pixel++ = paperAt(paper, origin.x() + x, origin.y() + y);
+    return slot->map;
+}
+
 Tile &Surface::edit(QPoint pos)
 {
     auto &tile = tiles[pos];
@@ -105,15 +193,45 @@ Tile &Surface::edit(QPoint pos)
     return *tile;
 }
 
+QSet<QPoint> Surface::simulationTiles() const
+{
+    QSet<QPoint> keys = active;
+    for (const auto &k : active) {
+        const auto tile = tiles.value(k);
+        if (!tile)
+            continue;
+        for (int dy : { -1, 1 })
+            for (int dx : { -1, 1 })
+                if (tile->cells[(dy > 0 ? (N - 1) * N : 0) + (dx > 0 ? N - 1 : 0)].mobility)
+                    keys.insert(k + QPoint(dx * N, dy * N));
+        for (int j = 0; j < N; ++j) {
+            if (tile->cells[j].mobility)
+                keys.insert(k + QPoint(0, -N));
+            if (tile->cells[(N - 1) * N + j].mobility)
+                keys.insert(k + QPoint(0, N));
+            if (tile->cells[j * N].mobility)
+                keys.insert(k + QPoint(-N, 0));
+            if (tile->cells[j * N + N - 1].mobility)
+                keys.insert(k + QPoint(N, 0));
+        }
+    }
+    return keys;
+}
+
 float spacing(const Recipe &p, float force, float speed)
 {
     const float minor = p.diameter * (.12f + .88f * std::sqrt(unit(force))) * std::max(.06f, p.aspect);
-    return std::clamp(minor * (.044f + .018f * unit(speed / 3.f)), .32f, 12.f);
+    // Integrate the swept tip over short segments, capped in document pixels.
+    return std::clamp(minor * (.093f + .021f * unit(speed / 3.f)), .38f, 9.f);
 }
 
 void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPointF tilt, QRgb ink,
-    QImage &pixels, QPoint origin, float opacity, bool erase, bool animate)
+    QImage &pixels, QPoint origin, float opacity, bool erase, bool animate, QRect region)
 {
+    const bool direct = region.isValid();
+    if (!direct)
+        region = pixels.rect();
+    Q_ASSERT(pixels.rect().contains(region));
     const float pressure = unit(force);
     const float radius = std::max(.55f, p.diameter * (.12f + .88f * std::sqrt(pressure)) * .5f);
     const QPointF delta = tool.down ? center - tool.last : QPointF();
@@ -130,7 +248,9 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
         tool.heading += turn * (1.f - std::exp(-step * (5 + 12 * p.stiffness)));
         tool.oriented = true;
     }
-    tool.flex = .58 * tool.flex + .42 * (tilt * radius * .24 - delta * (1 - p.stiffness));
+    const auto previousFlex = tool.flex;
+    const float lag = std::min(1.f, radius * .08f / std::max(.001f, travel));
+    tool.flex = .58 * tool.flex + .42 * (tilt * radius * .24 - lag * delta * (1 - p.stiffness));
     tool.last = center;
     tool.down = true;
     const auto relative = center - origin + tool.flex;
@@ -139,16 +259,14 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
     const float flatten = std::min(1., std::hypot(tilt.x(), tilt.y()));
     const float aspect
         = std::clamp(p.aspect + pressure * (.16f + .16f * flatten) * (1 - p.stiffness), .06f, 1.f);
-    // The tip has a finite reservoir. Sample the entire contact patch during
-    // deposition and carry the lifted paint into the next imprint.
-    // Ink tips have a continuous feed. Oil deposits more per imprint than a wash.
+    // Continuous feed. A long wash loses at most 12% pigment density,
+    // independent of event frequency, overlap, pressure and tip area.
     const bool pen = !p.water && p.thickness == 0 && p.drag <= .03f;
     const bool mixing = p.mixing && !erase && !pen;
-    const float reserve = p.water ? 1.f : 1.f + 6.f * p.load;
-    if (tool.capacity <= 0) {
-        tool.capacity = std::max(1.f, p.diameter * p.diameter * p.aspect * (3.f + 12.f * p.load) * reserve);
-        tool.fresh = tool.capacity * p.load;
-    }
+    tool.distance += travel;
+    const float fade = p.water ? unit((tool.distance - 160) / std::max(800.f, 28 * p.diameter)) : 0;
+    const float load = p.load * (1 - .12f * fade * fade * (3 - 2 * fade));
+    const float capacity = std::max(1.f, p.diameter * p.diameter * p.aspect * (3.f + 12.f * p.load));
     if (!mixing) {
         tool.collected = tool.pickup = 0;
         tool.stain = 0;
@@ -156,87 +274,134 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
     float used = 0;
     Spectral::Pickup pickup;
     const float release = tool.collected * (1 - std::exp(-step * 2.5f));
-    const float available = tool.fresh + release;
-
-    const float blend = unit(release / std::max(.0001f, release + step * tool.fresh * .08f / reserve));
+    const float blend = unit(release / std::max(.0001f, release + step * capacity * load * .08f));
     const auto color = mixing ? mix(ink, tool.stain, blend) : ink;
     const float wetness = p.water ? p.liquid : .2f + .65f * p.liquid;
     const bool wash = p.water && animate && !erase;
-    const float dry = unit((.36f - p.liquid) / .36f);
-    const float moisture = wetness * (.7f + .3f * tool.charge) * (.45f + .55f * pressure) * opacity;
+    const float dry = pen || erase ? 0.f
+        : p.water                  ? unit((.42f - p.liquid) / .22f)
+                                   : unit((.25f - p.liquid) / .17f);
+    const float contact = p.shape == 4 && !erase ? std::max(dry, .82f) : dry;
+    const float pooling = p.water ? (1 - dry) * p.liquid : 0.f;
+    const float oilFill = p.water ? 0.f : (1 - contact) * p.thickness * p.grain * p.load;
+    const float moisture = wetness * (.45f + .55f * pressure) * opacity;
     const float aa = std::min(1.f, .55f / (radius * aspect));
     const float softness = p.water
         ? .04f + .20f * std::exp(-9.f * p.edge) + .08f * unit((p.liquid - .7f) * 4.f)
         : .33f * (1 - p.edge);
     const float width = std::max(2 * aa, .012f + softness);
     float scraped = 0, released = 0;
-    const float volume = unit(tool.fresh / tool.capacity + release / std::max(.001f, step * tool.capacity / reserve) * 8);
-    const auto dispense = [&](float demand) {
-        const float amount = std::clamp(demand, 0.f, std::max(0.f, available - used));
-        used += amount;
-        return amount;
+    const float volume = unit(load + release / std::max(.001f, step * capacity) * 8);
+    const float flow = volume * step * p.flow;
+    const float forceScale = (.35f + .65f * pressure) * opacity;
+    const float invWidth = 1.f / (radius * aspect), invHeight = 1.f / radius;
+    const auto sweep = travel > 0 && travel <= .5f * radius ? delta + tool.flex - previousFlex : QPointF();
+    const float sweepU = (cs * sweep.x() + sn * sweep.y()) * invWidth;
+    const float sweepV = (cs * sweep.y() - sn * sweep.x()) * invHeight;
+    const float span = std::hypot(sweepU, sweepV);
+    const float edgeLimit = 1.1f + invWidth + span;
+    const float hairs = std::min(86.f, radius * .68f);
+    const bool flat = p.shape == 1 || p.shape == 3;
+    const float corner = p.shape == 3 ? .20f : .56f;
+    const auto edgeDistance = [flat, corner, shape = p.shape](float u, float v) {
+        if (flat) {
+            const float du = std::max(0.f, std::abs(u) - 1 + corner);
+            const float dv = std::max(0.f, std::abs(v + .12f * u) - 1 + corner);
+            return 1 - corner + std::sqrt(du * du + dv * dv);
+        }
+        const float fan = shape == 2 ? 1.f + .45f * u : 1.f;
+        return std::sqrt(u * u + v * v / (fan * fan + .0001f));
     };
-    for (int y = 0; y < pixels.height(); ++y) {
-        auto *row = reinterpret_cast<QRgb *>(pixels.scanLine(y));
+    const float tipSlope = (1 - p.stiffness) * .55f;
+    const float motion = unit((p.liquid - .2f) / .8f) * (1 - .38f * p.viscosity);
+    const float washFlow = flow * (2.25f + 4.3f * (1 - p.liquid));
+    const int firstBlock = origin.x() & -N;
+    QVarLengthArray<Tile *, 32> writable((region.width() + 2 * N - 2) / N);
+    auto *bits = pixels.bits();
+    const auto stride = pixels.bytesPerLine();
+    for (int y = 0; y < region.height(); ++y) {
+        auto *row = reinterpret_cast<QRgb *>(bits + (region.y() + y) * stride) + region.x();
         const int gy = origin.y() + y;
+        if (!y || !(gy & (N - 1)))
+            std::fill(writable.begin(), writable.end(), nullptr);
         Tile *tile = nullptr;
-        int lastBlock = 0;
-        for (int x = 0; x < pixels.width(); ++x) {
+        const Fibre *fibres = nullptr;
+        int mapX = 0, lastBlock = 0;
+        for (int x = 0; x < region.width(); ++x) {
             const int gx = origin.x() + x;
             const auto under = row[x];
-            if (!wash)
+            if (!wash && !direct)
                 row[x] = 0;
             const float dx = x + .5 - relative.x(), dy = y + .5 - relative.y();
-            const float u = (cs * dx + sn * dy) / (radius * aspect);
-            const float v = (cs * dy - sn * dx) / radius;
+            const float u = (cs * dx + sn * dy) * invWidth;
+            const float v = (cs * dy - sn * dx) * invHeight;
             const float fan = p.shape == 2 ? 1.f + .45f * u : 1.f;
-            // Rounded filbert and knife tips. Keep a broad edge without hard corners.
-            const float U = std::abs(u), V = std::abs(v + .12f * u);
-            const float corner = p.shape == 3 ? .20f : .56f;
-            const float du = std::max(0.f, U - 1 + corner), dv = std::max(0.f, V - 1 + corner);
-            const float d = p.shape == 1 || p.shape == 3 ? 1 - corner + std::sqrt(du * du + dv * dv)
-                                                         : std::sqrt(u * u + v * v / (fan * fan + .0001f));
-            if (d > 1.1f + 1.f / (radius * aspect))
+            if (std::abs(u) > edgeLimit)
                 continue;
-            const float paper = paperAt(gx, gy);
-            const float hair
-                = (v / std::max(.3f, fan) + 1) * std::min(86.f, radius * .68f) + u * (1 - p.stiffness) * .55f;
-            const int lock = int(std::floor(hair));
-            const float ridge = std::lerp(tooth(lock, 73), tooth(lock + 1, 73), hair - lock);
-            const float strand = .72f * ridge + .28f * tooth(int(std::floor(hair * 2)), 127);
+            const float d = edgeDistance(u, v);
+            if (d > edgeLimit)
+                continue;
+            if (!fibres || mapX != (gx & -N)) {
+                mapX = gx & -N;
+                fibres = &PaperMap::get(p.paper, block(gx, gy)).at(0, gy & (N - 1));
+            }
+            const Fibre fibre = fibres[gx - mapX];
+            const float paper = fibre.height(), absorb = fibre.absorption();
+            int lock = 0;
+            float ridge = .5f, strand = .5f;
+            if (!p.water || contact > 0) {
+                const float hair = (v / std::max(.3f, fan) + 1) * hairs + u * tipSlope;
+                lock = int(std::floor(hair));
+                ridge = std::lerp(tooth(lock, 73), tooth(lock + 1, 73), hair - lock);
+                strand = .72f * ridge + .28f * tooth(int(std::floor(hair * 2)), 127);
+            }
             const float feather
                 = p.water ? p.grain * (.24f * (paper - .5f) + .34f * (noise(gx, gy, 9) - .5f)) : 0.f;
-            float cover = unit((1 + aa + feather - d) / width);
-            cover = cover * cover * (3 - 2 * cover);
-            cover *= unit(1 - p.grain * (1 - paper) * (.62f + .46f * d));
-            if (p.shape == 4 || (p.water && dry > 0)) {
-                const float gaps = unit((paper + ridge - .87f + .24f * pressure) * 3.2f);
-                cover *= std::lerp(1.f, gaps, p.shape == 4 ? 1.f : dry);
+            const float border = 1 + aa + feather;
+            float cover = 1;
+            if (d + span > border - width) {
+                const float prior = span > 0 ? edgeDistance(u + sweepU, v + sweepV) : d;
+                cover = sweptEdge((border - d) / width, (border - prior) / width);
+            }
+            cover *= unit(1 - p.grain * (1 - paper) * (.62f + .46f * d) * (1 - .9f * pooling));
+            if (contact > 0) {
+                // Pressure compresses the tip into the sheet, but a dry tip
+                // cannot reach the bottom of a pore.
+                const float plane = .512f - .067f * pressure + .028f * (.5f - ridge);
+                cover *= std::lerp(1.f, unit((paper - plane) / .115f), contact);
             }
             if (!p.water && p.shape != 3)
                 cover *= unit(1 - p.stiffness * (1 - strand) * .89f);
-            if (cover < .001f || opacity <= 0 || step <= 0 || (!erase && (p.flow <= 0 || (!mixing && !volume))))
+            if (cover < .001f || opacity <= 0 || step <= 0
+                || (!erase && (p.flow <= 0 || (!mixing && !volume))))
                 continue;
             if (!tile || lastBlock != (gx & -N)) {
                 const auto key = block(gx, gy);
-                tile = &edit(key);
                 lastBlock = key.x();
-                if (animate)
-                    active.insert(key);
+                auto &blockTile = writable[(lastBlock - firstBlock) / N];
+                if (!blockTile) {
+                    blockTile = &edit(key);
+                    if (animate && mixing)
+                        active.insert(key);
+                }
+                tile = blockTile;
             }
             auto &cell = tile->cells[offset(gx, gy)];
             const float damp = cell.wet / 255.f;
-            const float strength = cover * (.35f + .65f * pressure) * opacity;
+            const float strength = cover * forceScale;
             if (erase) {
                 if (!tile->water.empty())
-                    tile->water[offset(gx, gy)] = { };
-                cell = { };
-                row[x] = qRgba(0, 0, 0, byte(255 * strength));
+                    tile->water[offset(gx, gy)] = {};
+                cell = {};
+                const int alpha = byte(qAlpha(under) * (1 - strength));
+                row[x] = direct ? (alpha ? (under & 0xffffffu) | (QRgb(alpha) << 24) : 0)
+                                : qRgba(0, 0, 0, byte(255 * strength));
                 continue;
             }
             const int ix = offset(gx, gy);
             if (!mixing) {
-                if (!tile->water.empty()) tile->water[ix] = {};
+                if (!tile->water.empty())
+                    tile->water[ix] = {};
                 cell.wet = cell.mobility = 0;
                 cell.drying = sealed;
             } else if (cell.drying == sealed) {
@@ -246,10 +411,12 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
                 // The contact line pins to the fibres. Concentrate colour there
                 // instead of building rings around the individual dabs.
                 const float rim = unit((std::abs(v) - .76f - feather) * 5.f);
-                const float amount = dispense(strength * volume * p.flow * step * (2.25f + 4.3f * (1 - p.liquid))
-                    * (1.f + p.grain * (.7f * paper + .3f * noise(gx, gy, 16) - .5f))
-                    * (1.f + rim * rim * (2.35f - 1.65f * p.liquid)));
-                const auto wet = byte(255 * moisture * unit(cover * 1.65f));
+                const float amount = strength * washFlow
+                    * (1.f + pooling * (.6f + .85f * p.grain) * (.5f - paper))
+                    * (1.f + rim * rim * (2.35f - 1.65f * p.liquid));
+                used += amount;
+                const float retained = unit(1.f - .28f * absorb + .28f * (.5f - paper));
+                const auto wet = byte(255 * moisture * unit(cover * 1.65f) * retained);
                 if (!mixing || ((wet < 3 || p.liquid <= .20f) && !cell.mobility)) {
                     row[x] = over(under, color, amount);
                     continue;
@@ -258,7 +425,7 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
                 const bool old = tile->water.empty();
                 auto &w = tile->wash(ix);
                 if (!wasWet) {
-                    w = { };
+                    w = {};
                     w.base = under;
                 } else if (old)
                     w = legacy(under);
@@ -268,20 +435,25 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
                 addPigment(w.mobile, w.pigment, amount, color);
                 cell.wet = std::max(cell.wet, quint8(wet));
                 cell.drying = quint8(3 + 13 * p.drying);
-                const float motion = unit((p.liquid - .2f) / .8f) * (1 - .38f * p.viscosity);
-                cell.mobility = std::max(cell.mobility, quint8(std::max(1, byte(255 * motion))));
+                cell.mobility
+                    = std::max(cell.mobility, quint8(std::max(1, byte(255 * motion * (1 - .22f * absorb)))));
                 row[x] = render(w);
                 continue;
             }
             if (!tile->water.empty())
-                tile->water[ix] = { };
-            const float transfer = mixing
-                ? unit(p.drag * (.24f + 1.05f * std::sqrt(damp) + .55f * cell.height / 255.f
-                    + .1f * (1 - p.viscosity)) * std::sqrt(qAlpha(under) / 255.f))
-                : 0.f;
+                tile->water[ix] = {};
+            const float transfer = mixing ? unit(p.drag
+                                                * (.24f + 1.05f * std::sqrt(damp) + .55f * cell.height / 255.f
+                                                    + .1f * (1 - p.viscosity))
+                                                * std::sqrt(qAlpha(under) / 255.f))
+                                          : 0.f;
             QRgb paint = mix(color, under, transfer);
             float height = cell.height / 255.f;
-            float deposit = dispense(strength * volume * step * 16.f * p.flow);
+            // Thick paint fills low spots first. Existing impasto progressively
+            // levels the support, reducing its influence on subsequent strokes.
+            const float fill = 1 + 1.85f * oilFill * (.5f - paper) * (1 - height);
+            float deposit = strength * flow * 16.f * fill;
+            used += deposit;
             if (mixing && !p.water && p.shape != 3) {
                 const float lifted = height * unit(transfer * strength * step * 2);
                 pickup.add(lifted, under);
@@ -318,18 +490,18 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
             }
             cell.mobility = 0;
             const float density = p.water ? (.13f + .26f * (1 - p.liquid)) * (1 + .48f * d * d) : .92f;
-            row[x] = qRgba(byte(qRed(paint) + light), byte(qGreen(paint) + light), byte(qBlue(paint) + light),
-                byte(255 * unit(deposit * density)));
+            const QRgb shaded
+                = qRgb(byte(qRed(paint) + light), byte(qGreen(paint) + light), byte(qBlue(paint) + light));
+            // Integrate two half-step opacity transfers for longer sweeps.
+            const float half = unit(deposit * density * .5f);
+            const float alpha = step > .075f ? half * (2 - half) : unit(deposit * density);
+            row[x] = direct ? composite(under, shaded, alpha)
+                            : (shaded & 0xffffffu) | (QRgb(byte(255 * alpha)) << 24);
         }
     }
-    const float spent = std::min({release, used, used * blend});
-    if (!pen) tool.fresh = std::max(0.f, tool.fresh - (used - spent));
-    // Stop once even a fully covered imprint would be below 8-bit precision.
-    if (tool.fresh < .001f * tool.capacity) tool.fresh = 0;
-    tool.collected -= spent;
+    tool.collected -= std::min(release, used * blend);
     addPigment(tool.collected, tool.stain, pickup.mass, pickup.color());
-    tool.pickup = unit(tool.collected / tool.capacity);
-    tool.charge = unit(tool.fresh / std::max(.001f, p.load * tool.capacity));
+    tool.pickup = unit(tool.collected / capacity);
     if (mixing && !p.water && p.shape == 3)
         tool.carried
             = unit(tool.carried + (scraped - released) / std::max(1.f, 4.f * radius * radius * aspect));
@@ -337,7 +509,7 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
 
 // Flux is computed from the same pair of old cells on either side of each edge.
 // The sender loses exactly the pigment that the receiver gains, even across tiles.
-void evolve(Frame &frame, const Tiles &previous, QRect bounds)
+void evolve(Frame &frame, const Tiles &previous, QRect bounds, Paper paper)
 {
     const QPoint start = frame.origin;
     const auto src = previous.value(start);
@@ -348,6 +520,7 @@ void evolve(Frame &frame, const Tiles &previous, QRect bounds)
     for (int j = -1; j <= 1; ++j)
         for (int i = -1; i <= 1; ++i)
             around[j + 1][i + 1] = previous.value(start + QPoint(i * N, j * N)).data();
+    const PaperMap *map = nullptr;
     bool keepWater = false;
     for (int y = 0; y < N; ++y) {
         for (int x = 0; x < N; ++x) {
@@ -377,7 +550,6 @@ void evolve(Frame &frame, const Tiles &previous, QRect bounds)
                 wash = load(src.data(), index, x, y);
             else
                 wash.base = base;
-            const float fiber = paperAt(pos.x(), pos.y());
             const float mobility = cell.mobility / 255.f;
             int nextMobility = cell.mobility, rate = cell.drying;
             float flux = 0, outgoing = 0;
@@ -393,15 +565,23 @@ void evolve(Frame &frame, const Tiles &previous, QRect bounds)
                         continue;
                     const auto *tile = around[1 + (yy >= N) - (yy < 0)][1 + (xx >= N) - (xx < 0)];
                     const int ix = offset(xx, yy);
-                    const Cell other = tile ? tile->cells[ix] : Cell { };
+                    const Cell other = tile ? tile->cells[ix] : Cell {};
                     if (other.drying == sealed || (!wet && !other.wet) || (other.wet && !other.mobility))
                         continue;
                     const float m = other.mobility / 255.f;
                     const float weight = dx && dy ? .5f : 1.f;
                     const float pore
                         = .54f + .46f * tooth(pos.x() + std::min(dx, 0), pos.y() + std::min(dy, 0));
-                    // Capillary diffusion plus gravity on very wet, tilted paper.
-                    const float pull = (int(other.wet) - wet) * .119f * pore;
+                    // Both sides evaluate opposite heads and the same conductance.
+                    // Only an existing film can move pigment down into a depression.
+                    if (!map)
+                        map = &PaperMap::get(paper, start);
+                    const auto fibre = map->at(x, y);
+                    const auto neighbor = map->at(xx, yy);
+                    const float head = int(other.wet) - wet
+                        + (neighbor.height() - fibre.height()) * std::min(wet, int(other.wet)) * .72f;
+                    const float pull
+                        = head * .119f * pore * (1.12f - .18f * (fibre.absorption() + neighbor.absorption()));
                     const float gravity = dy > 0 ? -wet * unit((mobility - .79f) * 5.f)
                         : dy < 0                 ? other.wet * unit((m - .79f) * 5.f)
                                                  : 0;
@@ -436,11 +616,17 @@ void evolve(Frame &frame, const Tiles &previous, QRect bounds)
                 continue;
             wash.mobile *= 1.f - unit(outgoing);
             addPigment(wash.mobile, wash.pigment, incoming, carried);
-            const float evaporation = std::max(2, rate) * (.69f + .62f * fiber);
+            if (!map)
+                map = &PaperMap::get(paper, start);
+            const auto fibre = map->at(x, y);
+            const float absorb = fibre.absorption();
+            const float evaporation = std::max(2, rate) * (.54f + .89f * absorb);
             const int next = byte(wet + flux - evaporation);
             // Thin drying edges trap pigment, wet centres stay mobile.
             settle(wash,
-                next ? .007f + .025f * fiber + (edge ? .26f : 0.f) + .68f * evaporation / (next + 1) : 1.f);
+                next ? .005f + .024f * absorb + .045f * (1 - fibre.height()) * absorb + (edge ? .26f : 0.f)
+                        + .68f * evaporation / (next + 1)
+                     : 1.f);
             const auto pixel = render(wash);
             if (pixel != base) {
                 frame.result.setPixel(x, y, pixel);
@@ -453,7 +639,7 @@ void evolve(Frame &frame, const Tiles &previous, QRect bounds)
             } else {
                 cell = { 0, cell.height, 0, 0 };
                 if (!frame.next->water.empty())
-                    frame.next->water[index] = { };
+                    frame.next->water[index] = {};
             }
         }
     }

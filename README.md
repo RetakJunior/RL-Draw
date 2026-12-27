@@ -44,6 +44,8 @@ Canlı yayılma için kilitsiz bir RGB 8 bit boya katmanında, seçim olmadan ç
 
 Geliştirme sürümünde **Renk Karıştırma** düğmesi veya **Ctrl+Shift+M** ile RL doğal medya fırçalarında karışımı açıp kapatabilirsiniz. Seçim sonraki darbeden itibaren geçerlidir ve hatırlanır. Karışım açıkken fırça aynı katmandaki boyayı taşır. Motor, sRGB renklerinden 38 bantta yansıtma tahmin eder ve Kubelka–Munk modelini uygular. Temel spektrumlar ve renk eşleme tabloları [Spectral.js 3.0.0](third_party/spectral/LICENSE) projesinden alınmıştır (MIT).
 
+Geliştirme sürümünde **Fırça Önayarları → Yüzey** ile sıcak pres, soğuk pres, kaba kâğıt veya keten tuval seçin. Yüzeyin yüksekliği kuru fırçanın temasını, emiciliği ise su ve pigment hareketini etkiler. KRA belgesi seçimi saklar. Boya tükenmez. Suluboya uzun çizgilerde hafifçe açılır.
+
 **B** fırçayı seçer, **E** silgi modunu değiştirir, **F5** fırça ayarlarını açar. **Tab** panelleri gizler. Serbest çizimde dengeleyici 36 örnekle başlar. Gecikmeyi azaltmak için **Araç Seçenekleri** panelinde örnek sayısını düşürün.
 
 ## Clip Studio Paint çizimleri

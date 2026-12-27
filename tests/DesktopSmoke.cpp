@@ -125,6 +125,12 @@ bool exercise(KisMainWindow *window)
     auto *category=window->findChild<QComboBox *>("rl_brush_category");
     auto *list = window->findChild<QListWidget *>("rl_brush_list");
     auto *water = window->findChild<KisSliderSpinBox *>("rl_water");
+    auto *paper = window->findChild<QComboBox *>("rl_paper");
+    if (!paper || paper->count() != 4 || !paper->isEnabled())
+        return false;
+    paper->setCurrentIndex(3);
+    if (!doc->image()->annotation("rldraw-paper"))
+        return false;
     auto *mixing = window->findChild<QAction *>("rl_mixing");
     if (!category || category->count() != 9 || !list || !water || !mixing || !mixing->isCheckable())
         return false;
@@ -246,6 +252,9 @@ void testDesktop(KisMainWindow *window)
         auto dev = view->activeNode()->paintDevice();
         const auto key = "rldraw-paint-" + view->activeNode()->uuid().toString(QUuid::WithoutBraces);
         auto image = view->document()->image().toStrongRef();
+        auto *paper = window->findChild<QComboBox *>("rl_paper");
+        if (!paper || paper->currentIndex() != 3)
+            return false;
         const auto initial = image->annotation(key);
         if (!initial || !dev || !dev->interstrokeData()) {
             qWarning() << "Missing wet layer" << key << bool(initial);

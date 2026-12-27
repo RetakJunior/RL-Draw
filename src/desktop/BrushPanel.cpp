@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "../media/DocumentPaper.h"
+#include <KisImageBarrierLock.h>
 #include <KisMainWindow.h>
 #include <KisResourceModel.h>
 #include <KisResourceTypes.h>
@@ -95,6 +97,7 @@ class BrushPanel : public QWidget
     KisMainWindow *window;
     KisResourceModel presets { ResourceType::PaintOpPresets };
     QComboBox *category = new QComboBox;
+    QComboBox *paper = new QComboBox;
     QListWidget *list = new QListWidget;
     QStackedWidget *pages = new QStackedWidget;
     QSettings settings { QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
@@ -110,6 +113,16 @@ class BrushPanel : public QWidget
     {
         auto *provider = window->viewManager()->canvasResourceProvider();
         return provider && provider->resourceManager() ? provider->currentPreset() : KisPaintOpPresetSP();
+    }
+    void syncPaper()
+    {
+        auto image = window->viewManager()->image().toStrongRef();
+        paper->setEnabled(bool(image));
+        if (!image)
+            return;
+        KisImageReadOnlyBarrierLock lock(image);
+        QSignalBlocker guard(paper);
+        paper->setCurrentIndex(int(RL::documentPaper(image)));
     }
     void sync()
     {
@@ -182,6 +195,23 @@ public:
             category->addItem(QString::fromUtf8(family.name));
         category->addItem(QStringLiteral("Tümü"));
         layout->addWidget(category);
+        paper->setObjectName("rl_paper");
+        paper->setAccessibleName(QStringLiteral("Kâğıt ve tuval"));
+        paper->setToolTip(QStringLiteral("Belgenin yüzeyi tüm katmanlarda fırça temasını ve emiciliği belirler."));
+        for (const auto &name : RL::paperNames())
+            paper->addItem(QStringLiteral("Yüzey · ") + name);
+        layout->addWidget(paper);
+        connect(paper, &QComboBox::currentIndexChanged, this, [this](int index) {
+            auto image = window->viewManager()->image().toStrongRef();
+            if (!image || !RL::validPaper(index))
+                return;
+            KisImageBarrierLock lock(image);
+            if (int(RL::documentPaper(image)) != index)
+                image->addAnnotation(new KisAnnotation(
+                    RL::paperKey, QStringLiteral("RL Draw"), QByteArray(1, char(index))));
+        });
+        connect(w->viewManager(), &KisViewManager::viewChanged, this, &BrushPanel::syncPaper);
+        syncPaper();
         mixing->setObjectName("rl_mixing");
         mixing->setCheckable(true);
         mixing->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+M")));

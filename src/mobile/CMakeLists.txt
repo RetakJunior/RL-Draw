@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
-project(RLDrawMobile VERSION 0.3.0 LANGUAGES CXX)
+project(RLDrawMobile VERSION 0.4.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_AUTOMOC ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Quick Concurrent Svg)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(../media/Surface.cpp PROPERTIES
+        COMPILE_OPTIONS "$<$<CONFIG:Release>:-O3;-fno-math-errno>")
+endif()
 set(root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 qt_add_executable(rldraw_mobile main.cpp Canvas.cpp Canvas.h ../media/Surface.cpp)
 target_link_libraries(rldraw_mobile PRIVATE Qt6::Quick Qt6::Concurrent Qt6::Svg)

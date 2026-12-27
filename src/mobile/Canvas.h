@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "Surface.h"
+#include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QQuickPaintedItem>
 #include <QSettings>
@@ -9,6 +10,8 @@
 class Canvas : public QQuickPaintedItem
 {
     Q_OBJECT
+    Q_PROPERTY(QStringList papers READ papers CONSTANT)
+    Q_PROPERTY(int paper READ paper WRITE setPaper NOTIFY changed)
     Q_PROPERTY(bool mixing READ mixing WRITE setMixing NOTIFY changed)
     Q_PROPERTY(bool drawing READ drawing NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
@@ -20,11 +23,16 @@ class Canvas : public QQuickPaintedItem
     Q_PROPERTY(QStringList presets READ presets CONSTANT)
     Q_PROPERTY(QVariantList gallery READ gallery NOTIFY galleryChanged)
     Q_PROPERTY(QVariantMap insets READ insets NOTIFY marginsChanged)
+    Q_PROPERTY(bool showFps READ showFps WRITE setShowFps NOTIFY fpsChanged)
+    Q_PROPERTY(int fps READ fps NOTIFY fpsChanged)
     Q_PROPERTY(int qualityLevel READ qualityLevel NOTIFY changed)
     Q_PROPERTY(QString quality READ quality NOTIFY changed)
 public:
     explicit Canvas(QQuickItem *parent = nullptr);
     ~Canvas() override;
+    QStringList papers() const { return RL::paperNames(); }
+    int paper() const { return int(layerCount() ? doc.paper : newPaper); }
+    void setPaper(int index);
     bool mixing() const { return mixEnabled; }
     bool drawing() const { return penDown; }
     bool canUndo() const { return !undoStack.empty(); }
@@ -36,6 +44,9 @@ public:
     QStringList presets() const;
     QVariantList gallery() const;
     QVariantMap insets() const;
+    bool showFps() const { return monitor; }
+    int fps() const { return measuredFps; }
+    void setShowFps(bool enabled);
     int qualityLevel() const { return level; }
     QString quality() const;
     void setMixing(bool);
@@ -62,6 +73,7 @@ signals:
     void changed();
     void galleryChanged();
     void marginsChanged();
+    void fpsChanged();
     void message(QString text);
 
 protected:
@@ -83,6 +95,7 @@ private:
     struct Document {
         QList<Layer> layers;
         int current = 0;
+        RL::Paper paper = RL::Paper::ColdPress;
     };
     struct Step {
         int layer;
@@ -93,11 +106,14 @@ private:
         float force;
         QPointF tilt;
     };
+    RL::Paper newPaper = RL::Paper::ColdPress;
     Document doc, before;
     QList<Document> undoStack, redoStack;
     RL::Recipe brush;
     RL::Tool tool;
-    Point last;
+    Point last, cursor;
+    QRect firstImprint;
+    qreal toNext = 0;
     QColor ink = Qt::black;
     float opacity = 1;
     bool mixEnabled = true, eraser = false, penDown = false, stylus = false, dirty = false;
@@ -107,11 +123,22 @@ private:
     QPointF pan, lastMid, lastVector;
     QString dir, id, name;
     QTimer drying, autosave;
+    QMetaObject::Connection frameConnection;
+    QElapsedTimer frameTimer;
+    int frames = 0, measuredFps = 0;
+    bool monitor = false;
+    void monitorFrames();
     QFutureWatcher<QList<Step>> job;
+    QFutureWatcher<bool> writer;
+    bool writing = false;
+    static bool writeDocument(const Document &snapshot, const QString &path, const QString &title);
+    void saveInBackground();
+    void saved();
     QPointer<QQuickWindow> observed;
     QTransform view() const;
     QImage flattened() const;
-    void paintDab(Point);
+    QRect paintDab(Point);
+    QRect strokeTo(Point);
     void begin(Point);
     void move(Point);
     void finish(bool cancel = false);

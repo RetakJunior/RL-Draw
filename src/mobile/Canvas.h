@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include "Replay.h"
 #include "Surface.h"
 #include <QElapsedTimer>
 #include <QFutureWatcher>
 #include <QQuickPaintedItem>
 #include <QSettings>
 #include <QTimer>
+#include <atomic>
+#include <deque>
 
 class Canvas : public QQuickPaintedItem
 {
@@ -21,6 +24,8 @@ class Canvas : public QQuickPaintedItem
     Q_PROPERTY(QSize sheet READ sheet NOTIFY changed)
     Q_PROPERTY(QString title READ title NOTIFY changed)
     Q_PROPERTY(QStringList presets READ presets CONSTANT)
+    Q_PROPERTY(QString projectId READ projectId NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QVariantList gallery READ gallery NOTIFY galleryChanged)
     Q_PROPERTY(QVariantMap insets READ insets NOTIFY marginsChanged)
     Q_PROPERTY(bool showFps READ showFps WRITE setShowFps NOTIFY fpsChanged)
@@ -42,7 +47,17 @@ public:
     QSize sheet() const { return layerCount() ? doc.layers.first().pixels.size() : QSize(); }
     QString title() const { return name; }
     QStringList presets() const;
+    QString projectId() const { return id; }
+    bool busy() const { return loading; }
     QVariantList gallery() const;
+    Q_INVOKABLE QVariantList projects(bool deleted) const;
+    Q_INVOKABLE bool moveProject(const QString &key, bool deleted);
+    Q_INVOKABLE bool eraseProject(const QString &key);
+    Q_INVOKABLE bool hasPhotoLibrary() const;
+    Q_INVOKABLE void exportImage(const QString &key, const QUrl &url);
+    Q_INVOKABLE void loadProject(const QString &key);
+    Q_INVOKABLE void leave(bool replay);
+    Q_INVOKABLE void saveNow();
     QVariantMap insets() const;
     bool showFps() const { return monitor; }
     int fps() const { return measuredFps; }
@@ -51,6 +66,14 @@ public:
     QString quality() const;
     void setMixing(bool);
     void paint(QPainter *) override;
+#ifdef RL_MOBILE_TESTS
+    void drainForTiming()
+    {
+        if (!pendingDabs.empty())
+            renderDabs({}, true);
+    }
+    bool hasPendingDabs() const { return !pendingDabs.empty(); }
+#endif
     Q_INVOKABLE bool create(int width, int height, const QUrl &image = {});
     Q_INVOKABLE bool open(const QString &id);
     Q_INVOKABLE bool closeDocument();
@@ -72,6 +95,9 @@ public:
 signals:
     void changed();
     void galleryChanged();
+    void busyChanged();
+    void loaded();
+    void documentLeft(QString replayKey);
     void marginsChanged();
     void fpsChanged();
     void message(QString text);
@@ -97,6 +123,14 @@ private:
         int current = 0;
         RL::Paper paper = RL::Paper::ColdPress;
     };
+    struct History {
+        Document state;
+        int layer = -1;
+        QHash<QPoint, QImage> patches;
+        void remember(const Layer &current, QRect rect);
+        void restorePixels(QImage &pixels, bool exchange);
+        void swapWith(Document &doc);
+    };
     struct Step {
         int layer;
         QVector<RL::Frame> frames;
@@ -107,8 +141,21 @@ private:
         QPointF tilt;
     };
     RL::Paper newPaper = RL::Paper::ColdPress;
-    Document doc, before;
-    QList<Document> undoStack, redoStack;
+    Document doc;
+    History before;
+    QList<History> undoStack, redoStack;
+    Recording recording;
+    QRect recordedArea;
+    bool loading = false, exporting = false, leaving = false, manualSave = false;
+    QString playAfterSave;
+    void record(bool flush);
+    void recordFull();
+    void finishLeave();
+    void resetDocument();
+    static bool readDocument(QString path, Document &next, QString &label, bool withSurface);
+    void install(Document next, QString title, QString key);
+    static QImage composite(const Document &document);
+    QFutureWatcher<bool> exportJob;
     RL::Recipe brush;
     RL::Tool tool;
     Point last, cursor;
@@ -118,7 +165,9 @@ private:
     float opacity = 1;
     bool mixEnabled = true, eraser = false, penDown = false, stylus = false, dirty = false;
     bool navigating = false, ignoreTouches = false, suspended = false, evolving = false;
-    int finger = -1, generation = 0, runningGeneration = 0, level = 0;
+    int finger = -1, level = 0;
+    std::atomic_uint generation = 0;
+    unsigned runningGeneration = 0;
     qreal zoom = 1, rotationAngle = 0;
     QPointF pan, lastMid, lastVector;
     QString dir, id, name;
@@ -138,12 +187,17 @@ private:
     QTransform view() const;
     QImage flattened() const;
     QRect paintDab(Point);
-    QRect strokeTo(Point);
+    void strokeTo(Point);
+    std::deque<Point> pendingDabs;
+    QTimer continuation;
+    bool released = false;
+    void renderDabs(QRect changedArea = {}, bool flush = false);
+    void settleRelease();
     void begin(Point);
     void move(Point);
-    void finish(bool cancel = false);
+    void finish(bool cancel = false, bool defer = false);
     void preserve();
-    void checkpoint();
+    void checkpoint(bool stroke = false);
     void commit();
     void evolve();
     void schedule();

@@ -32,7 +32,7 @@ RLApplication::RLApplication(int &argc, char **argv)
     setApplicationName(QStringLiteral("rldraw"));
     setApplicationDisplayName(QStringLiteral("RL Draw"));
     setDesktopFileName(QString::fromLatin1(appId));
-    setApplicationVersion(QStringLiteral("0.2.0"));
+    setApplicationVersion(QStringLiteral("0.5.0"));
     setStyle(QStringLiteral("Fusion"));
     KLocalizedString::setApplicationDomain("rldraw");
     KConfig::setMainConfigName(QStringLiteral("rldraw/engine.conf"));

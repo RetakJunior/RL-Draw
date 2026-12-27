@@ -65,6 +65,26 @@ namespace
         return std::lerp(std::lerp(tooth(i, j), tooth(i + 1, j), u),
             std::lerp(tooth(i, j + 1), tooth(i + 1, j + 1), u), v);
     }
+    // Fibre noise is anchored to the document, so overlapping watercolor
+    // samples can reuse the exact same values across dabs and layers.
+    const float *featherRow(int x, int y)
+    {
+        struct Row {
+            int x, y;
+            bool ready;
+            float samples[N];
+        };
+        static thread_local Row rows[256][8] {};
+        auto &row = rows[y & 255][(x / N) & 7];
+        if (!row.ready || row.x != x || row.y != y) {
+            row.x = x;
+            row.y = y;
+            row.ready = true;
+            for (int i = 0; i < N; ++i)
+                row.samples[i] = noise(x + i, y, 9) - .5f;
+        }
+        return row.samples;
+    }
     Fibre paperAt(Paper type, int x, int y)
     {
         const float speck = tooth(x, y) - .5f;
@@ -193,13 +213,22 @@ Tile &Surface::edit(QPoint pos)
     return *tile;
 }
 
-QSet<QPoint> Surface::simulationTiles() const
+QSet<QPoint> Surface::simulationTiles(bool *hasFlow) const
 {
+    if (hasFlow)
+        *hasFlow = false;
     QSet<QPoint> keys = active;
     for (const auto &k : active) {
         const auto tile = tiles.value(k);
         if (!tile)
             continue;
+        if (hasFlow && !*hasFlow) {
+            // Legacy washes can have mobility without the new Wash array.
+            if (tile->water.empty() && std::none_of(std::begin(tile->cells), std::end(tile->cells),
+                    [](const Cell &c) { return c.mobility != 0; }))
+                continue;
+            *hasFlow = true;
+        }
         for (int dy : { -1, 1 })
             for (int dx : { -1, 1 })
                 if (tile->cells[(dy > 0 ? (N - 1) * N : 0) + (dx > 0 ? N - 1 : 0)].mobility)
@@ -326,13 +355,31 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
             std::fill(writable.begin(), writable.end(), nullptr);
         Tile *tile = nullptr;
         const Fibre *fibres = nullptr;
+        const float *feathers = nullptr;
         int mapX = 0, lastBlock = 0;
-        for (int x = 0; x < region.width(); ++x) {
+        // Intersect the scanline with the two rotated brush axes. Round
+        // outwards and keep the exact coverage test for the edge pixels.
+        int begin = 0, end = region.width();
+        const float dy = y + .5 - relative.y();
+        if (direct || wash) {
+            const auto clip = [&](float slope, float bias, float extent) {
+                if (std::abs(slope) < .001f)
+                    return;
+                const auto middle = relative.x() - .5 - bias / slope;
+                const auto half = extent / std::abs(slope) + 2;
+                begin = std::max(begin, int(middle - half));
+                end = std::min(end, int(middle + half));
+            };
+            clip(cs, sn * dy, edgeLimit / invWidth);
+            if (p.shape != 2)
+                clip(-sn, cs * dy, edgeLimit * (flat ? 1.12f : 1.f) / invHeight);
+        }
+        for (int x = begin; x < end; ++x) {
             const int gx = origin.x() + x;
             const auto under = row[x];
             if (!wash && !direct)
                 row[x] = 0;
-            const float dx = x + .5 - relative.x(), dy = y + .5 - relative.y();
+            const float dx = x + .5 - relative.x();
             const float u = (cs * dx + sn * dy) * invWidth;
             const float v = (cs * dy - sn * dx) * invHeight;
             const float fan = p.shape == 2 ? 1.f + .45f * u : 1.f;
@@ -344,6 +391,8 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
             if (!fibres || mapX != (gx & -N)) {
                 mapX = gx & -N;
                 fibres = &PaperMap::get(p.paper, block(gx, gy)).at(0, gy & (N - 1));
+                if (p.water)
+                    feathers = featherRow(mapX, gy);
             }
             const Fibre fibre = fibres[gx - mapX];
             const float paper = fibre.height(), absorb = fibre.absorption();
@@ -356,7 +405,7 @@ void Surface::dab(const Recipe &p, Tool &tool, QPointF center, float force, QPoi
                 strand = .72f * ridge + .28f * tooth(int(std::floor(hair * 2)), 127);
             }
             const float feather
-                = p.water ? p.grain * (.24f * (paper - .5f) + .34f * (noise(gx, gy, 9) - .5f)) : 0.f;
+                = p.water ? p.grain * (.24f * (paper - .5f) + .34f * feathers[gx - mapX]) : 0.f;
             const float border = 1 + aa + feather;
             float cover = 1;
             if (d + span > border - width) {
@@ -514,7 +563,7 @@ void evolve(Frame &frame, const Tiles &previous, QRect bounds, Paper paper)
     const QPoint start = frame.origin;
     const auto src = previous.value(start);
     frame.next = src ? QSharedPointer<Tile>::create(*src) : QSharedPointer<Tile>::create();
-    frame.result = frame.halo.copy(1, 1, N, N);
+    frame.result = frame.evaporationOnly ? QImage() : frame.halo.copy(1, 1, N, N);
     frame.wet = frame.relief = frame.changed = false;
     const Tile *around[3][3];
     for (int j = -1; j <= 1; ++j)
@@ -534,12 +583,14 @@ void evolve(Frame &frame, const Tiles &previous, QRect bounds, Paper paper)
             if (cell.drying == sealed)
                 continue;
             const int wet = cell.wet;
-            const QRgb base = frame.halo.pixel(x + 1, y + 1);
             if (wet && !cell.mobility) {
                 cell.wet = std::max(0, wet - std::max(2, int(cell.drying)));
                 frame.wet |= cell.wet != 0;
                 continue;
             }
+            if (frame.evaporationOnly)
+                continue;
+            const QRgb base = frame.halo.pixel(x + 1, y + 1);
             const auto load = [&](const Tile *tile, int ix, int xx, int yy) {
                 if (tile && !tile->water.empty())
                     return tile->water[ix];

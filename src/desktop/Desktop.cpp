@@ -18,6 +18,7 @@ void testDesktop(KisMainWindow *window);
 #endif
 
 void installBrushPanel(KisMainWindow *window);
+void installGallery(KisMainWindow *window);
 namespace {
 bool arrange(KisMainWindow *window)
 {
@@ -79,6 +80,7 @@ void setupWindow(KisMainWindow *window)
 {
     BrushImport::install(window);
     installBrushPanel(window);
+    installGallery(window);
 #if QT_CONFIG(xcb)
     if (auto *native = qApp->nativeInterface<QNativeInterface::QX11Application>()) {
         constexpr char id[] = "org.rldraw.RLDraw\0org.rldraw.RLDraw";

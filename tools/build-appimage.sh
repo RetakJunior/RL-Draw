@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export ARCH=x86_64
 app="$PWD/build/RLDraw.AppDir"
-out="dist/RL-Draw-${1:-v0.2.0}-$ARCH.AppImage"
+out="dist/RL-Draw-${1:-v0.5.0}-$ARCH.AppImage"
 export PATH="$PATH:/usr/lib/qt6/bin"
 rm -rf "$app"
 mkdir -p dist "$app/usr/"{bin,lib/rldraw}
@@ -24,18 +24,17 @@ Plugins=plugins
 QmlImports=qml
 Libraries=lib
 CONFIG
-cat >"$app/AppRun" <<'RUN'
-#!/bin/sh
-export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
-export QML_IMPORT_PATH="$APPDIR/usr/qml"
-export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-exec "$APPDIR/usr/bin/rldraw" "$@"
-RUN
-chmod +x "$app/AppRun"
+install -m755 tools/AppRun "$app/AppRun"
+if [[ -n ${RL_GLIBC_ROOT:-} ]]; then
+    runtime_lib="$RL_GLIBC_ROOT/usr/lib/x86_64-linux-gnu"
+    mkdir -p "$app/usr/glibc"
+    cp "$runtime_lib/ld-linux-x86-64.so.2" "$app/usr/bin/"
+    cp "$runtime_lib"/{libc.so.6,libm.so.6,libresolv.so.2,libdl.so.2,libpthread.so.0,librt.so.1} "$app/usr/glibc/"
+    cp "$RL_GLIBC_ROOT/usr/share/doc/libc6/copyright" "$app/usr/glibc/COPYING"
+fi
 export PATH="$PWD/build/local/usr/bin:$PATH"
 find "$app/usr" -type f \( -name 'libkrita*.so*' -o -name rldraw -o -path '*/rldraw/plugins/*.so' \) -exec patchelf --remove-rpath {} \;
-find "$app/usr" -type f \( -name '*.so' -o -name rldraw \) -exec env LD_LIBRARY_PATH="$app/usr/lib:$PWD/build/local/usr/lib" ldd {} + >build/appimage-deps.txt
+find "$app/usr" -type f ! -path "*/glibc/*" \( -name '*.so' -o -name rldraw \) -exec env LD_LIBRARY_PATH="$app/usr/lib:$PWD/build/local/usr/lib" ldd {} + >build/appimage-deps.txt
 if grep '=> not found' build/appimage-deps.txt | sort -u; then exit 1; fi
 sed -nE 's/^\s*([^ ]+) => (\/.*) \(0x.*$/\1 \2/p' build/appimage-deps.txt | sort -u |
 while read -r name file; do

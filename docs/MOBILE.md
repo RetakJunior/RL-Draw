@@ -1,10 +1,24 @@
-# RL Draw mobil · 0.4.0 deneme sürümü
+# RL Draw mobil · 0.5.0 deneme sürümü
 
 Mobil ekranlar `src/mobile` altında ayrı bir Qt Quick uygulamasıdır. Masaüstünün RL Graphite renklerini, simgesini, `src/media/Surface.cpp` çekirdeğini ve `cmake/native/presets.py` içindeki 48 doğal medya fırçasını kullanır.
 
-## Yüzey ve uzun çizgi testi
+## Telefonda 0.5.0 testi
 
-0.3.0 sürümü kuruluysa yeni APK’yı üzerine yükleyin. Uygulamayı kaldırmak yerel çizimleri silebilir.
+Önceki test sürümünü kaldırmadan aynı anahtarla imzalanmış APK’yı üzerine yükleyin. Kaldırma işlemi yerel çizimlerinizi silebilir.
+
+1. Çizim açın. **⋯ → Ayarlar** menüsünü açıp kapatın, telefonu döndürün. Geçişleri dikey ve yatay ekranda kontrol edin.
+2. Birkaç saniye farklı renklerle çizin, son darbeyi geri alın. **⋯ → Çizimi kaydet** katmanları Galerim’e kaydeder. **Resmi kaydet** görünür katmanları tam tuval boyutunda, beyaz zeminli PNG olarak dışa aktarır. Android 10 ve üzerinde Fotoğraflar’da **Pictures/RL Draw** klasörüne bakın. **Dosyaya kaydet…** ile başka bir konum seçebilirsiniz. Android 8–9 ve iOS için sistem dosya seçicisi kullanılır.
+3. **⋯ → Kaydet ve izle** veya **Galerim → ▶ 6×** ile tekrarı izleyin. Duraklatıp devam edin ve son kareyi PNG ile karşılaştırın. Aynı çizime yeni bir darbe ekleyip tekrar izleyin.
+4. Galeride bir deneme çiziminin **⋯ → Son silinenlere taşı** seçeneğine dokunun. Sağ üstteki çöp kutusunu açın. **⋯ → Geri yükle** ile çizimi ve tekrarını geri getirin. **Kalıcı olarak sil** onaylandığında proje ve tekrarı cihazdan silinir. Daha önce dışa aktardığınız PNG korunur.
+5. Büyük tuvalde 114 px yağlı boya fırçasıyla hızlı çizgiler çekin, geri alıp yineleyin. İki parmakla tuvali hareket ettirin. Çizim ve tekrarda fazladan iz kalmadığını kontrol edin.
+
+### Tekrar ve performans sınırları
+
+- Tekrar, çizimle birlikte uygulamanın özel alanında bir `.rlt` dosyasında tutulur. Yalnızca tuvalin değişen alanları kaydedilir. Eski projelerde kayıt bu sürümde yapılan ilk değişiklikle başlar. Önceki darbeler geri oluşturulamaz. MP4 dışa aktarımı yoktur.
+- Oynatıcı kayıt zamanını 6 kat hızla ilerletir. Uzun duraklamalar en fazla 1,5 saniye olarak kaydedilir. Tekrarın uzun kenarı en fazla 768 pikseldir. Çizim sırasında ara kareler yaklaşık 100 ms aralıklarla örneklenir, darbe sonunda son değişiklikler alınır. Sıkıştırma kuyruğu dolarsa ara örnekler seyrekleşir. Asıl çizim ve PNG özgün çözünürlüğünü korur.
+- Proje açma, kayıt sıkıştırma ve PNG dışa aktarma arka planda yürütülür. Fırça geçmişi dokunulan 128 × 128 piksellik blokları saklar. Hızlı hareketler yaklaşık 5 ms’lik gruplarda işlenir. Bu süre tek bir fırça temasının maliyetiyle aşılabilir. Yoğun bir darbenin tamamlanması, yeni bir işlem veya arka plana geçiş sırasında bekleme yaratabilir.
+
+## Yüzey ve uzun çizgi testi
 
 1. **Yeni çizim → Yüzey** ile sıcak pres, soğuk pres, kaba kâğıt veya keten tuval seçin. Açık bir çizimde **⋯ → Yüzey** ile değiştirin. Aynı seçim tüm katmanlara uygulanır. Mobilde değişikliği geri alabilirsiniz.
 2. **Islak Yıkama** ile suyu %0’a getirip aynı basınçla dört yüzeyde iz bırakın. Sıcak preste iz daha dolu, kaba kâğıtta kesintili, ketende örgülü görünür. %90 suyla yeniden deneyin. Çukurlar daha fazla pigment tutar. Kaba kâğıt suyu daha hızlı emer.
@@ -19,7 +33,7 @@ Yüzey haritaları belge koordinatlarında üretilir. Yüzeyi değiştirmek yeni
 2. **Fırçalar → Impasto** seçin. Üstteki çift damlanın **Açık** olduğunu kontrol edin. Alttaki renk karesinden saf mavi seçip bir çizgi çizin. Aynı katmanda sarıyla üzerinden geçin. Kesişim yeşile dönmeli. Düğmeyi kapatıp yan tarafta tekrarlayın. Sarı üstte kalmalı. **Islak Yıkama** ile de boyalar kurumadan deneyin. Saydam boya alttaki rengi gösterebilir.
 3. Tek parmakla çizin. İkinci parmağı ekleyip tuvali büyütün, kaydırın ve döndürün. Bu harekete başladığınız iz geri alınmalı. Telefonu yatay çevirin. Aşağı ok araçları gizler. Sağ alttaki düğme geri getirir.
 4. Varsa kalemle farklı basınç ve eğimlerde çizin. Uç ekrandayken elinizi dayayın. Ek iz oluşmamalı. Avuç reddi, kalem olayları ve cihazın bildirdiği temas boyutuna bağlıdır.
-5. Katman ekleyin, çizip geri alın ve yineleyin. Uygulamayı arka plana alıp geri dönün. Yeniden başlattıktan sonra **Galerim** üzerinden çizimi kontrol edin. Karıştırma seçimi korunmalı. **⋯ → PNG olarak kaydet** ile kopya alın.
+5. Katman ekleyin, çizip geri alın ve yineleyin. Uygulamayı arka plana alıp geri dönün. Yeniden başlattıktan sonra **Galerim** üzerinden çizimi kontrol edin. Karıştırma seçimi korunmalı. **⋯ → Resmi kaydet** ile kopya alın.
 
 Klavye ile karıştırma için **Ctrl+Shift+M**, silgi için **E**, geri alma ve yineleme için **Ctrl+Z** ve **Ctrl+Shift+Z** kullanılabilir. **Esc** geri döner. Masaüstünde RL Impasto veya RL Islak Yıkama seçip aynı kesişim testini araç çubuğundaki **Renk Karıştırma** ile tekrarlayabilirsiniz.
 
@@ -45,7 +59,7 @@ ctest --test-dir build/mobile --output-on-failure
 
 `rl_physics` pigment, boya yükü, karolar, kuruma ve eski yüzey kayıtlarını sınar. `rl_mobile` ekran dışı Qt penceresinde dokunma ve kalem girdilerini benzetir. `build/mobile/pigments.png` görselinde üst sıra yağlı boya, alt sıra suluboyadır. Sol sütunda karışım açıktır. Sağ sütunda kapalıdır.
 
-Ek ölçüm için `RL_MOBILE_BENCH=1 ctest --test-dir build/mobile -R rl_mobile -V` kullanılır. Test, 2048 × 2048 belgede aynı yolu 64 hareketle çizer ve her hareketin Qt girdisinden katmana işlenmesine kadar geçen süreyi ölçer. Ekran sunumu dahil değildir. `strokes.png` gerçek izleri, `surfaces.png` yüzey seçiciyi gösterir.
+Ek ölçüm için `RL_MOBILE_BENCH=1 ctest --test-dir build/mobile -R rl_mobile -V` kullanılır. Test, 2048 × 2048 belgede aynı yolu 64 hareketle çizer ve her hareketin Qt girdisinden katmana işlenmesine kadar geçen süreyi ölçer. Ertelenen fırça işlemleri ölçüme dahildir. Ekran sunumu dahil değildir. Ayrı hızlı çizgi testinde giriş işleyicisinin ne kadar sürede döndüğü ölçülür ve iki yöntemin sonuçları piksel piksel karşılaştırılır. Bu ölçüm tüm çizimin tamamlanma süresini veya FPS değerini vermez. `strokes.png` gerçek izleri, `surfaces.png` yüzey seçiciyi gösterir.
 
 ## Android APK derleme
 

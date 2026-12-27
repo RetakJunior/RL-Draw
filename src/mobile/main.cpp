@@ -50,7 +50,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setOrganizationName("RLDraw");
     app.setApplicationName("RL Draw");
-    app.setApplicationVersion("0.4.0");
+    app.setApplicationVersion("0.5.0");
 #ifdef RL_MOBILE_TESTS
     const bool testing = app.arguments().contains("--smoke");
     if (testing) {
@@ -60,6 +60,7 @@ int main(int argc, char **argv)
 #endif
     if (QSettings().value("software", false).toBool())
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    qmlRegisterType<Replay>("RLDraw", 1, 0, "ReplayView");
     qmlRegisterType<Canvas>("RLDraw", 1, 0, "PaintCanvas");
     QQmlApplicationEngine engine;
     engine.addImageProvider("paper", new PaperPreview);

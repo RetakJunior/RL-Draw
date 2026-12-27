@@ -10,6 +10,7 @@
 #include <QTabletEvent>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 #include <array>
 #include <cmath>
 
@@ -48,6 +49,8 @@ static bool benchmark(QQuickWindow *window, Canvas *canvas)
                         type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
                         type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
                     QCoreApplication::sendEvent(window, &e);
+                    // Include deferred work in throughput measurements.
+                    canvas->drainForTiming();
                 };
                 constexpr int count = 64;
                 std::array<double, count> costs;
@@ -81,17 +84,22 @@ int smoke(QQuickWindow *window)
     QTemporaryDir dir;
     auto *canvas = window->findChild<Canvas *>("canvas");
     verify(canvas && canvas->presets().size() == 48);
+    const auto waitFor = [](auto condition) {
+        for (int i = 0; i < 200 && !condition(); ++i)
+            QTest::qWait(15);
+        return condition();
+    };
     const auto click = [&](QString name) {
         auto *item = findItem(window->contentItem(), name);
         if (!item || !item->isVisible())
             return false;
         const QPoint at = item->mapToScene(item->boundingRect().center()).toPoint();
         QTest::mouseClick(window, Qt::LeftButton, {}, at);
-        QTest::qWait(45);
+        QTest::qWait(190);
         return true;
     };
     const auto screenshot = [&](QString name) {
-        QTest::qWait(90);
+        QTest::qWait(190);
         return window->grabWindow().save(name + ".png");
     };
     const auto projected = [&] {
@@ -195,7 +203,7 @@ int smoke(QQuickWindow *window)
     QTest::touchEvent(window, device).press(0, a);
     QTest::touchEvent(window, device).move(0, b);
     QTest::touchEvent(window, device).release(0, b);
-    verify(!canvas->drawing() && canvas->canUndo());
+    verify(waitFor([&] { return !canvas->drawing(); }) && canvas->canUndo());
     auto draw = projected();
     verify(draw != white);
     canvas->undo();
@@ -344,6 +352,115 @@ int smoke(QQuickWindow *window)
     verify(projected() != waves);
     canvas->undo();
     verify(projected() == waves);
+    verify(canvas->closeDocument());
+    const auto folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/projects/";
+    const auto basename = folder + savedKey;
+    const int projects = canvas->gallery().size();
+    verify(!canvas->moveProject("../x", true) && !canvas->eraseProject(savedKey));
+    verify(canvas->gallery().first().toMap().value("replay").toBool());
+    window->setProperty("page", "gallery");
+    verify(screenshot("gallery05"));
+    verify(click("watch0") && window->property("page") == "replay");
+    auto *player = window->findChild<Replay *>("player");
+    verify(player && waitFor([&] { return player->finished(); }));
+    verify(player->frame() == waves.convertToFormat(QImage::Format_RGB32));
+    verify(screenshot("replay"));
+    verify(click("exitPlayer"));
+    verify(click("projectMenu0") && screenshot("project"));
+    verify(click("moveProject") && canvas->gallery().size() == projects - 1);
+    verify(canvas->projects(true).first().toMap().value("id") == savedKey);
+    verify(click("showTrash") && click("projectMenu0"));
+    verify(click("moveProject") && canvas->projects(true).isEmpty());
+    verify(click("showTrash") && canvas->gallery().size() == projects);
+    const auto output = dir.filePath("gallery.png");
+    canvas->exportImage(savedKey, QUrl::fromLocalFile(output));
+    verify(waitFor([&] { return QFile::exists(output); }));
+    verify(QImage(output).convertToFormat(waves.format()) == waves);
+    verify(click("openProject0"));
+    verify(waitFor([&] { return !canvas->busy(); }));
+    verify(window->property("page") == "draw" && canvas->projectId() == savedKey);
+    verify(projected() == waves);
+    canvas->saveNow();
+    canvas->leave(true);
+    verify(waitFor([&] { return !canvas->busy(); }));
+    verify(window->property("page") == "replay" && click("exitPlayer"));
+    verify(canvas->moveProject(savedKey, true));
+    verify(click("showTrash") && click("projectMenu0") && click("permanent"));
+    verify(window->property("panel") == "erase" && QFile::exists(basename + ".trash"));
+    verify(click("confirmErase") && canvas->projects(true).isEmpty());
+    for (const auto *suffix : { ".rld", ".png", ".rlt", ".trash" })
+        verify(!QFile::exists(basename + suffix));
+
+    // Independent, known-duration recording. Cancelled gestures must leave no trace.
+    const auto replayKey = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    Recording recording;
+    QImage frame(48, 48, QImage::Format_RGB32);
+    recording.open(folder + replayKey + ".rlt", frame.size());
+    frame.fill(Qt::black);
+    recording.append(frame.rect(), frame);
+    recording.cancel();
+    frame.fill(Qt::white);
+    recording.append(frame.rect(), frame);
+    QTest::qWait(1200);
+    frame.fill(Qt::red);
+    recording.append(frame.rect(), frame);
+    recording.commit();
+    verify(recording.flush());
+    recording.close();
+    Replay test;
+    verify(test.start(replayKey) && test.frame().pixel(0, 0) == qRgb(255, 255, 255));
+    QTest::qWait(75);
+    test.toggle();
+    double paused = test.progress();
+    verify(!test.playing() && paused > .17 && paused < .60);
+    QTest::qWait(200);
+    verify(test.progress() == paused);
+    test.toggle();
+    QTest::qWait(210);
+    verify(test.finished() && test.frame() == frame);
+    test.stop();
+    verify(!test.start("../invalid"));
+    window->setProperty("deleted", false);
+    window->setProperty("page", "draw");
+    QTest::qWait(200);
+
+    // A fast swipe fills many tiles in a single input event. A sliced
+    // stroke and the same path drained immediately must be pixel-identical.
+    verify(canvas->create(1536, 1536));
+    canvas->setMixing(false);
+    canvas->configure(0, 114, 1, QColor("#17385b"), false, 0);
+    const auto swipe = [&](bool synchronous) {
+        const auto send = [&](QEvent::Type type, QPointF point) {
+            QMouseEvent e(type, point, point, window->mapToGlobal(point),
+                type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, {});
+            QCoreApplication::sendEvent(window, &e);
+            if (synchronous)
+                canvas->drainForTiming();
+        };
+        send(QEvent::MouseButtonPress, { 45, 282 });
+        QElapsedTimer timer;
+        timer.start();
+        send(QEvent::MouseMove, { 345, 448 });
+        send(QEvent::MouseButtonRelease, { 345, 448 });
+        return timer.nsecsElapsed() / 1.e6;
+    };
+    const double sliced = swipe(false);
+    verify(canvas->hasPendingDabs());
+    verify(waitFor([&] { return !canvas->drawing(); }));
+    const auto swiped = projected();
+    canvas->undo();
+    const auto blank = projected();
+    verify(blank != swiped);
+    canvas->redo();
+    verify(projected() == swiped);
+    canvas->undo();
+    verify(projected() == blank);
+    const double synchronous = swipe(true);
+    verify(projected() == swiped);
+    if (qEnvironmentVariableIsSet("RL_MOBILE_BENCH"))
+        printf("Fast swipe event handler %.3f ms (sliced), %.3f ms (synchronous, including raster)\n", sliced,
+            synchronous);
     verify(canvas->closeDocument());
     if (qEnvironmentVariableIsSet("RL_MOBILE_BENCH"))
         verify(benchmark(window, canvas));

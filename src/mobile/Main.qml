@@ -12,6 +12,40 @@ Window {
     color: "#2d2d2f"
     property string page: "home"
     property string panel: ""
+    property string shownPanel: ""
+    property bool deleted: false
+    property var itemInfo: ({})
+    property int galleryRevision: 0
+    property string exportKey: ""
+    property string playbackTitle: ""
+    onPanelChanged: {
+        delayedClear.stop()
+        if (panel === "") delayedClear.start()
+        else {
+            if (shownPanel !== "" && shownPanel !== panel) switchContent.restart()
+            shownPanel = panel
+        }
+    }
+    Timer { id: delayedClear; interval: 170; onTriggered: if (app.panel === "") app.shownPanel = "" }
+    function play(key, name) {
+        panel = ""
+        if (!player.start(key)) {
+            toast.show("Bu çizim için henüz tekrar kaydı yok.")
+            return
+        }
+        playbackTitle = name
+        page = "replay"
+    }
+    function saveImage(key, chooseFile) {
+        panel = ""
+        exportKey = key
+        if (!chooseFile && canvas.hasPhotoLibrary()) canvas.exportImage(key, "")
+        else exportDialog.open()
+    }
+    function options(item) {
+        itemInfo = { id: item.id, title: item.title, replay: item.replay }
+        panel = "project"
+    }
     property int tip: 12
     property int diameter: 54
     property int alpha: 100
@@ -22,7 +56,7 @@ Window {
     property bool landscape: width > height
     property var spec: canvas.preset(tip)
     readonly property bool inEditor: page === "draw"
-    readonly property bool interactive: inEditor && panel === ""
+    readonly property bool interactive: inEditor && panel === "" && !canvas.busy
     readonly property color graphite: "#3c3c3e"
     readonly property color accent: "#a3c3ef"
     readonly property color foreground: "#e2e3e7"
@@ -38,10 +72,12 @@ Window {
         canvas.fit()
     }
     function back() {
+        if (canvas.busy) return
         if (panel !== "") panel = ""
-        else if (inEditor) {
-            if (canvas.closeDocument()) page = "gallery"
-        } else page = "home"
+        else if (page === "replay") { player.stop(); page = "gallery" }
+        else if (inEditor) canvas.leave(false)
+        else if (deleted) deleted = false
+        else page = "home"
     }
     function toggleMix() {
         canvas.mixing = !canvas.mixing
@@ -59,6 +95,14 @@ Window {
     Shortcut { sequence: "E"; enabled: app.interactive; onActivated: { app.erasing = !app.erasing; app.configure() } }
     Shortcut { sequence: "Escape"; onActivated: app.back() }
 
+    component ScreenPage: Item {
+        property bool current: false
+        anchors.fill: parent
+        enabled: current && !canvas.busy
+        visible: current || opacity > 0
+        opacity: current ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 165; easing.type: Easing.OutCubic } }
+    }
     component Label: Text {
         color: app.foreground
         font.pixelSize: 15
@@ -72,9 +116,8 @@ Window {
         anchors.rightMargin: canvas.insets.right
         anchors.topMargin: canvas.insets.top
         anchors.bottomMargin: canvas.insets.bottom
-        Item {
-            anchors.fill: parent
-            visible: app.page === "home"
+        ScreenPage {
+            current: app.page === "home"
             ActionButton {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
@@ -136,7 +179,7 @@ Window {
                 }
             }
             Label {
-                text: "Sürüm 0.4.0"
+                text: "Sürüm 0.5.0"
                 font.pixelSize: 12
                 color: app.subtle
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -144,9 +187,9 @@ Window {
                 anchors.bottomMargin: 20
             }
         }
-        Item {
-            anchors.fill: parent
-            visible: app.page === "gallery"
+        ScreenPage {
+            id: galleryPage
+            current: app.page === "gallery"
             Rectangle {
                 id: galleryBar
                 width: parent.width
@@ -155,49 +198,95 @@ Window {
                 ActionButton { icon: "back"; hint: "Geri"; anchors.verticalCenter: parent.verticalCenter; onClicked: app.back() }
                 Label {
                     anchors.centerIn: parent
-                    text: "Galerim (" + gallery.count + ")"
+                    text: app.deleted ? "Son silinenler" : "Galerim (" + gallery.count + ")"
                     font.pixelSize: 18
                 }
                 ActionButton {
-                    icon: "plus"
-                    hint: "Yeni"
+                    objectName: "showTrash"
+                    icon: app.deleted ? "gallery" : "trash"
+                    hint: app.deleted ? "Galeri" : "Son silinenler"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    onClicked: app.panel = "new"
+                    onClicked: app.deleted = !app.deleted
                 }
             }
             GridView {
                 id: gallery
                 anchors { left: parent.left; right: parent.right; top: galleryBar.bottom; bottom: galleryBottom.top; margins: 12 }
                 cellWidth: width/Math.max(1, Math.floor(width/156))
-                cellHeight: cellWidth+32
+                cellHeight: cellWidth + 52
                 clip: true
-                model: canvas.gallery
+                model: {
+                    const revision = app.galleryRevision
+                    return galleryPage.visible ? canvas.projects(app.deleted) : []
+                }
                 delegate: Item {
                     required property var modelData
+                    required property int index
                     width: gallery.cellWidth
                     height: gallery.cellHeight
-                    Image {
-                        width: parent.width-16
-                        height: width
-                        x: 8
-                        y: 8
-                        cache: false
-                        source: modelData.thumbnail
-                        fillMode: Image.PreserveAspectFit
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 5
+                        radius: 10
+                        color: "#39393c"
+                        Image {
+                            width: parent.width - 16
+                            height: width
+                            x: 8
+                            y: 8
+                            asynchronous: true
+                            cache: false
+                            source: modelData.thumbnail
+                            fillMode: Image.PreserveAspectFit
+                        }
+                        MouseArea {
+                            objectName: "openProject" + index
+                            anchors.fill: parent
+                            onClicked: app.deleted ? app.options(modelData) : canvas.loadProject(modelData.id)
+                            onPressAndHold: app.options(modelData)
+                        }
+                        Label {
+                            x: 12
+                            anchors.bottom: parent.bottom
+                            height: 48
+                            width: parent.width-62
+                            elide: Text.ElideRight
+                            text: modelData.title
+                        }
+                        ActionButton {
+                            objectName: "projectMenu" + index
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            icon: "more"
+                            hint: modelData.title + " seçenekleri"
+                            onClicked: app.options(modelData)
+                        }
+                        ActionButton {
+                            visible: modelData.replay && !app.deleted
+                            objectName: "watch" + index
+                            anchors.right: parent.right
+                            anchors.rightMargin: 7
+                            y: 7
+                            color: "#dc24262d"
+                            round: true
+                            icon: "play"
+                            label: "6×"
+                            small: true
+                            hint: "Çizim tekrarını izle"
+                            onClicked: app.play(modelData.id, modelData.title)
+                        }
                     }
-                    Label {
-                        anchors.bottom: parent.bottom
-                        height: 32
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: modelData.title
-                    }
-                    MouseArea { anchors.fill: parent; onClicked: if (canvas.open(modelData.id)) app.edit() }
                 }
-                Label { anchors.centerIn: parent; visible: gallery.count === 0; text: "İlk çizimin için + düğmesine dokun."; color: app.subtle }
+                Label {
+                    anchors.centerIn: parent; visible: gallery.count === 0
+                    text: app.deleted ? "Silinen çizim yok." : "İlk çizimin için Yeni’ye dokun."
+                    color: app.subtle
+                }
             }
             Rectangle {
                 id: galleryBottom
+                visible: !app.deleted
                 width: parent.width
                 anchors.bottom: parent.bottom
                 height: 58
@@ -211,10 +300,9 @@ Window {
             }
         }
 
-        Item {
+        ScreenPage {
             id: editor
-            anchors.fill: parent
-            visible: app.inEditor
+            current: app.inEditor
             readonly property bool side: app.landscape && width >= 570
             readonly property bool compact: width < 352 || height < 510
             PaintCanvas {
@@ -228,6 +316,13 @@ Window {
                 anchors.bottomMargin: editor.side ? 0 : adjustments.height
                 clip: true
                 onMessage: text => toast.show(text)
+                onGalleryChanged: app.galleryRevision++
+                onLoaded: app.edit()
+                onDocumentLeft: key => {
+                    app.deleted = false
+                    if (key.length) app.play(key, app.playbackTitle)
+                    if (app.page !== "replay") app.page = "gallery"
+                }
             }
             Rectangle {
                 enabled: false
@@ -374,13 +469,66 @@ Window {
                 onClicked: app.hiddenTools = false
             }
         }
+        ScreenPage {
+            current: app.page === "replay"
+            Rectangle {
+                id: replayBar
+                width: parent.width; height: 56
+                color: app.graphite
+                ActionButton { objectName: "exitPlayer"; icon: "back"; hint: "Galeri"; onClicked: app.back() }
+                Label {
+                    anchors.centerIn: parent; text: app.playbackTitle
+                    width: parent.width - 128; horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight; font.pixelSize: 18
+                }
+                Label {
+                    anchors.right: parent.right; anchors.rightMargin: 18; height: parent.height
+                    text: "6×"; color: app.accent; font.pixelSize: 19
+                }
+            }
+            ReplayView {
+                id: player
+                objectName: "player"
+                anchors { top: replayBar.bottom; bottom: replayControls.top; left: parent.left; right: parent.right }
+                onDamaged: { app.back(); toast.show("Tekrar kaydı okunamadı.") }
+                MouseArea { anchors.fill: parent; onClicked: player.toggle() }
+            }
+            Rectangle {
+                id: replayControls
+                anchors.bottom: parent.bottom
+                width: parent.width; height: 64
+                color: app.graphite
+                ActionButton {
+                    objectName: "toggleReplay"
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 8
+                    icon: player.finished ? "restore" : player.playing ? "pause" : "play"
+                    hint: player.finished ? "Tekrar izle" : player.playing ? "Duraklat" : "Oynat"
+                    onClicked: player.toggle()
+                }
+                Rectangle {
+                    height: 5; radius: 3; color: "#242427"
+                    anchors { verticalCenter: parent.verticalCenter; left: parent.left; right: parent.right
+                        leftMargin: 68; rightMargin: 74 }
+                    Rectangle { width: parent.width * player.progress; height: 5; radius: 3; color: app.accent }
+                }
+                Label { anchors.right: parent.right; anchors.rightMargin: 14; height: parent.height
+                    text: Math.round(player.progress * 100) + "%" }
+            }
+        }
         Rectangle {
+            id: overlay
             anchors.fill: parent
-            visible: app.panel !== ""
+            enabled: app.panel !== ""
+            visible: opacity > 0 || enabled
+            opacity: enabled ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 155; easing.type: Easing.OutCubic } }
             color: "#88000000"
             MouseArea { anchors.fill: parent; onClicked: app.panel = "" }
             Rectangle {
                 id: popup
+                transform: Translate { y: (1-overlay.opacity)*24 }
+                Behavior on height { enabled: overlay.opacity > .95; NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 8
@@ -393,7 +541,8 @@ Window {
                 Label {
                     x: 18; height: 58; font.pixelSize: 19
                     text: ({new:"Yeni", brush:"Fırçalar", color:"Renk", menu:"Çizim",
-                             layers:"Katmanlar", settings:"Ayarlar", about:"Lisanslar"})[app.panel] || ""
+                             layers:"Katmanlar", settings:"Ayarlar", about:"Lisanslar",
+                             project:app.itemInfo.title, erase:"Kalıcı olarak sil"})[app.shownPanel] || ""
                 }
                 ActionButton {
                     icon: "close"; hint: "Kapat"; x: parent.width - 55; y: 5
@@ -409,13 +558,26 @@ Window {
                     boundsBehavior: Flickable.StopAtBounds
                     Loader {
                         id: loader
+                        NumberAnimation {
+                            id: switchContent
+                            target: loader; property: "opacity"; from: .35; to: 1
+                            duration: 160; easing.type: Easing.OutCubic
+                        }
                         width: parent.width
                         sourceComponent: ({"new":newPage, brush:brushPage, color:colorPage, menu:menuPage,
-                                layers:layerPage, settings:settingsPage, about:aboutPage})[app.panel] || null
+                                layers:layerPage, settings:settingsPage, about:aboutPage, project:projectPage,
+                                erase:erasePage})[app.shownPanel] || null
                         onLoaded: scroll.contentY = 0
                     }
                 }
             }
+        }
+        Rectangle {
+            anchors.fill: parent
+            visible: canvas.busy
+            color: "#77000000"
+            MouseArea { anchors.fill: parent }
+            Label { anchors.centerIn: parent; text: app.inEditor ? "Kaydediliyor…" : "Açılıyor…" }
         }
         Rectangle {
             id: toast
@@ -606,11 +768,72 @@ Window {
         }
     }
     Component {
+        id: projectPage
+        Column {
+            spacing: 4
+            MenuRow {
+                visible: !app.deleted
+                icon: "brush"; title: "Düzenle"
+                onActivated: { app.panel = ""; canvas.loadProject(app.itemInfo.id) }
+            }
+            MenuRow {
+                visible: !app.deleted && !!app.itemInfo.replay
+                icon: "play"; title: "Çizimi izle"; detail: "6×"
+                onActivated: app.play(app.itemInfo.id, app.itemInfo.title)
+            }
+            MenuRow {
+                visible: !app.deleted
+                icon: "image"; title: "Resmi kaydet"; detail: "PNG"
+                onActivated: app.saveImage(app.itemInfo.id, false)
+            }
+            MenuRow {
+                objectName: "moveProject"
+                icon: app.deleted ? "restore" : "trash"
+                title: app.deleted ? "Geri yükle" : "Son silinenlere taşı"
+                onActivated: {
+                    if (canvas.moveProject(app.itemInfo.id,!app.deleted)) {
+                        app.panel = ""
+                        toast.show(app.deleted ? "Çizim geri yüklendi." : "Son silinenlere taşındı.")
+                    }
+                }
+            }
+            MenuRow {
+                visible: app.deleted
+                objectName: "permanent"
+                icon: "trash"; title: "Kalıcı olarak sil…"
+                onActivated: app.panel = "erase"
+            }
+        }
+    }
+    Component {
+        id: erasePage
+        Column {
+            spacing: 8
+            Label {
+                x: 8; width: parent.width-16; wrapMode: Text.Wrap; bottomPadding: 10
+                text: app.itemInfo.title + " ve tekrar kaydı silinecek. Bu işlem geri alınamaz."
+            }
+            ActionButton {
+                objectName: "confirmErase"
+                width: parent.width; color: "#934443"; label: "Kalıcı olarak sil"
+                onClicked: if (canvas.eraseProject(app.itemInfo.id)) app.panel = ""
+            }
+            ActionButton { width: parent.width; solid: true; label: "Vazgeç"; onClicked: app.panel = "" }
+        }
+    }
+    Component {
         id: menuPage
         Column {
             spacing: 3
             PaperPicker {}
-            MenuRow { icon: "export"; title: "PNG olarak kaydet"; onActivated: { app.panel = ""; exportDialog.open() } }
+            MenuRow { icon: "save"; title: "Çizimi kaydet"; detail: "Galerim"
+                onActivated: { app.panel = ""; canvas.saveNow() } }
+            MenuRow { icon: "image"; title: "Resmi kaydet"; detail: "PNG"
+                onActivated: app.saveImage(canvas.projectId, false) }
+            MenuRow { visible: canvas.hasPhotoLibrary(); icon: "export"; title: "Dosyaya kaydet…"
+                onActivated: app.saveImage(canvas.projectId, true) }
+            MenuRow { icon: "play"; title: "Kaydet ve izle"; detail: "6×"
+                onActivated: { app.playbackTitle = canvas.title; app.panel = ""; canvas.leave(true) } }
             MenuRow { icon: "fit"; title: "Tuvali sığdır"; detail: canvas.sheet.width + " × " + canvas.sheet.height
                 onActivated: { canvas.fit(); app.panel = "" } }
             MenuRow { icon: "settings"; title: "Ayarlar"; onActivated: app.panel = "settings" }
@@ -775,7 +998,7 @@ Window {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "png"
         nameFilters: ["PNG (*.png)"]
-        onAccepted: canvas.exportPng(selectedFile)
+        onAccepted: canvas.exportImage(app.exportKey, selectedFile)
     }
     FileDialog {
         id: importDialog

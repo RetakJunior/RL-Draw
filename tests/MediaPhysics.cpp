@@ -334,6 +334,9 @@ int main()
     // A wet pixel against the tile boundary transfers pigment across it.
     Surface spread;
     spread.edit({ 0, 0 }).cells[31 + 16 * 32] = { 230, 0, 7, 245 };
+    bool flow = false;
+    spread.active.insert({ 0, 0 });
+    check(spread.simulationTiles(&flow).contains({ 32, 0 }) && flow);
     Frame adjacent;
     adjacent.origin = { 32, 0 };
     adjacent.halo = QImage(34, 34, QImage::Format_ARGB32);
@@ -346,9 +349,17 @@ int main()
     dry.origin = { 0, 0 };
     Surface water;
     water.edit({ 0, 0 }).cells[16 * 32 + 16] = { 200, 0, 8, 0 };
+    water.active.insert({ 0, 0 });
+    check(water.simulationTiles(&flow).size() == 1 && !flow);
     for (int i = 0; i < 40; ++i) {
+        Frame oil;
+        oil.origin = dry.origin;
+        oil.evaporationOnly = true;
+        evolve(oil, water.tiles, sheet.rect());
         dry.wet = false;
         evolve(dry, water.tiles, sheet.rect());
+        check(!oil.changed && oil.result.isNull() && oil.wet == dry.wet && oil.relief == dry.relief);
+        check(oil.next->cells[16 * 32 + 16].wet == dry.next->cells[16 * 32 + 16].wet);
         water.tiles.insert({ 0, 0 }, dry.next);
     }
     check(!dry.wet);

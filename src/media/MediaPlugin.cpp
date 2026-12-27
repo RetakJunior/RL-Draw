@@ -15,6 +15,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QTimer>
+#include <QThread>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QtConcurrent/QtConcurrentMap>
@@ -167,14 +168,20 @@ namespace
     void prepare(Batch &batch, KisPaintDeviceSP device, QRect bounds)
     {
         const auto &s = batch.surface;
-        const auto keys = s.simulationTiles();
+        bool hasFlow;
+        const auto keys = s.simulationTiles(&hasFlow);
         auto &jobs = batch.jobs;
         jobs.reserve(keys.size());
         for (const auto &k : keys) {
             const QRect tile(k, QSize(N, N));
-            if (tile.intersects(bounds))
-                jobs.append(Frame {
-                    k, readPixels(device, tile.adjusted(-1, -1, 1, 1)), { }, { }, false, false, false });
+            if (!tile.intersects(bounds))
+                continue;
+            Frame job;
+            job.origin = k;
+            job.evaporationOnly = !hasFlow;
+            if (hasFlow)
+                job.halo = readPixels(device, tile.adjusted(-1, -1, 1, 1));
+            jobs.append(std::move(job));
         }
     }
 
@@ -221,7 +228,11 @@ namespace
     void schedule(KisPaintDeviceWSP device, std::shared_ptr<History> pending)
     {
         const auto generation = pending->generation.load();
-        QTimer::singleShot(65, qApp, [device, pending, generation] {
+        const auto config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+            + "/media.ini";
+        const int quality = QSettings(config, QSettings::IniFormat).value("quality", 0).toInt();
+        const bool economy = quality == 1 || (quality == 0 && QThread::idealThreadCount() < 5);
+        QTimer::singleShot(economy ? 115 : 65, qApp, [device, pending, generation] {
             const auto dev = device.toStrongRef();
             const auto node = pending->node.toStrongRef();
             auto image = node ? node->image().toStrongRef() : KisImageSP();

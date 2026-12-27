@@ -1,9 +1,10 @@
 <p align="center"><img src="resources/org.rldraw.RLDraw.svg" width="88" alt="RL Draw logosu"></p>
 <h1 align="center">RL Draw</h1>
-<p align="center">Linux için Krita tabanlı, açık kaynaklı dijital çizim uygulaması</p>
+<p align="center">Linux ve Android için açık kaynaklı dijital çizim uygulaması</p>
 <p align="center">
-  <a href="https://github.com/RetakJunior/RL-Draw/releases/download/v0.2.0/RL-Draw-v0.2.0-x86_64.AppImage"><strong>AppImage indir · v0.2.0</strong></a> ·
-  <a href="https://github.com/RetakJunior/RL-Draw/releases/tag/v0.2.0">Sürüm notları</a> ·
+  <a href="https://github.com/RetakJunior/RL-Draw/releases/download/v0.5.0/RL-Draw-v0.5.0-x86_64.AppImage"><strong>AppImage indir · v0.5.0</strong></a> ·
+  <a href="https://github.com/RetakJunior/RL-Draw/releases/download/v0.5.0/RL-Draw-0.5.0-arm64.apk"><strong>Android APK indir</strong></a> ·
+  <a href="https://github.com/RetakJunior/RL-Draw/releases/tag/v0.5.0">Sürüm notları</a> ·
   <a href="docs/BUILD.md">Derleme</a> ·
   <a href="docs/MOBILE.md">Mobil uygulama</a> ·
   <a href="LICENSE">GPL v3</a>
@@ -15,15 +16,26 @@
 
 ## İlk çalıştırma
 
-Linux x86_64 için [AppImage](https://github.com/RetakJunior/RL-Draw/releases/download/v0.2.0/RL-Draw-v0.2.0-x86_64.AppImage) ve [SHA-256 dosyasını](https://github.com/RetakJunior/RL-Draw/releases/download/v0.2.0/RL-Draw-v0.2.0-x86_64.AppImage.sha256) aynı klasöre indirin. O klasörde bir terminal açın.
+Linux x86_64 için [AppImage](https://github.com/RetakJunior/RL-Draw/releases/download/v0.5.0/RL-Draw-v0.5.0-x86_64.AppImage) ve [SHA-256 dosyasını](https://github.com/RetakJunior/RL-Draw/releases/download/v0.5.0/RL-Draw-v0.5.0-x86_64.AppImage.sha256) aynı klasöre indirin. O klasörde bir terminal açın.
 
 ```sh
-sha256sum -c RL-Draw-v0.2.0-x86_64.AppImage.sha256
-chmod +x RL-Draw-v0.2.0-x86_64.AppImage
-./RL-Draw-v0.2.0-x86_64.AppImage
+sha256sum -c RL-Draw-v0.5.0-x86_64.AppImage.sha256
+chmod +x RL-Draw-v0.5.0-x86_64.AppImage
+./RL-Draw-v0.5.0-x86_64.AppImage
 ```
 
-FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin. Paket CachyOS üzerinde oluşturuldu. Eski dağıtımlarda daha yeni bir glibc gerekebilir.
+FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin. v0.5.0 paketi, v0.2.0 masaüstü çalışma ortamını ve güncellenmiş RL Draw bileşenlerini içerir. [Linux paket notları](docs/BUILD.md)
+
+Android 8 ve üzeri ARM64 cihazlar için [test APK’sını](https://github.com/RetakJunior/RL-Draw/releases/download/v0.5.0/RL-Draw-0.5.0-arm64.apk) kurun. Önceki test sürümlerinin üzerine güncelleme yapabilirsiniz. Uygulamayı silmek yerel kayıtları silebilir.
+
+## Linux’ta Galerim
+
+- **Galerim → Galeriye kopya kaydet** açık belgenin katmanlı KRA kopyasını ve bu oturumdaki tuval tekrarını saklar. Dosya menüsündeki normal kaydetme komutları korunur. Galeri kopyaları birbirinin üzerine yazılmaz.
+- **Kaydet ve izle · 6×** ile çizimi izleyin. **Galeriyi aç** içinden seçili kopyayı yeniden izleyebilir, ayrı belge olarak açabilir veya **Son silinenler** bölümüne taşıyabilirsiniz. Kalıcı silme onay gerektirir.
+- **Resmi kaydet · PNG** ile resmi dışa aktarın. Tekrar yalnızca tuval değişikliklerini içerir. Uzun duraklamalar 1,5 saniyeye kadar kaydedilir. Tekrarın uzun kenarı en fazla 768 pikseldir. KRA ve PNG özgün boyuttadır.
+- **FPS göstergesi** tuvalin yeniden boyanma sıklığını gösterir. **Kuruma sıklığı** ile ıslak yüzey güncellemelerini seyrekleştirebilirsiniz. Fırçanın pigment hesabı ve tuval çözünürlüğü değişmez.
+
+Android arayüzünde **Galerim → ⋯** çizim seçeneklerini açar. Android projeleri yerel RLD biçimindedir. Cihazlar arasında otomatik eşitleme yoktur.
 
 > **v0.1.0'dan güncelleyenler** — İlk açılışta bazı RL fırçaları ve daha önce içe aktarılan bazı önayarlar yerinde güncellenir. Kaynak SUT ve ABR dosyaları değişmez.
 
@@ -42,9 +54,9 @@ FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin. Paket CachyOS üzeri
 
 Canlı yayılma için kilitsiz bir RGB 8 bit boya katmanında, seçim olmadan çalışın. **KRA** katmanları, ıslaklığı ve kabartıyı saklar. PNG yalnızca görünen sonucu içerir.
 
-Geliştirme sürümünde **Renk Karıştırma** düğmesi veya **Ctrl+Shift+M** ile RL doğal medya fırçalarında karışımı açıp kapatabilirsiniz. Seçim sonraki darbeden itibaren geçerlidir ve hatırlanır. Karışım açıkken fırça aynı katmandaki boyayı taşır. Motor, sRGB renklerinden 38 bantta yansıtma tahmin eder ve Kubelka–Munk modelini uygular. Temel spektrumlar ve renk eşleme tabloları [Spectral.js 3.0.0](third_party/spectral/LICENSE) projesinden alınmıştır (MIT).
+**Renk Karıştırma** düğmesi veya **Ctrl+Shift+M** ile RL doğal medya fırçalarında karışımı açıp kapatabilirsiniz. Seçim sonraki darbeden itibaren geçerlidir ve hatırlanır. Karışım açıkken fırça aynı katmandaki boyayı taşır. Motor, sRGB renklerinden 38 bantta yansıtma tahmin eder ve Kubelka–Munk modelini uygular. Temel spektrumlar ve renk eşleme tabloları [Spectral.js 3.0.0](third_party/spectral/LICENSE) projesinden alınmıştır (MIT).
 
-Geliştirme sürümünde **Fırça Önayarları → Yüzey** ile sıcak pres, soğuk pres, kaba kâğıt veya keten tuval seçin. Yüzeyin yüksekliği kuru fırçanın temasını, emiciliği ise su ve pigment hareketini etkiler. KRA belgesi seçimi saklar. Boya tükenmez. Suluboya uzun çizgilerde hafifçe açılır.
+**Fırça Önayarları → Yüzey** ile sıcak pres, soğuk pres, kaba kâğıt veya keten tuval seçin. Yüzeyin yüksekliği kuru fırçanın temasını, emiciliği ise su ve pigment hareketini etkiler. KRA belgesi seçimi saklar. Boya tükenmez. Suluboya uzun çizgilerde hafifçe açılır.
 
 **B** fırçayı seçer, **E** silgi modunu değiştirir, **F5** fırça ayarlarını açar. **Tab** panelleri gizler. Serbest çizimde dengeleyici 36 örnekle başlar. Gecikmeyi azaltmak için **Araç Seçenekleri** panelinde örnek sayısını düşürün.
 
@@ -71,7 +83,7 @@ ctest --preset linux
 ./build/bin/rldraw
 ```
 
-AppImage üretmek için x86_64 Linux üzerinde `patchelf` ve AppImage biçimindeki `appimagetool` ile `tools/build-appimage.sh v0.2.0` çalıştırın. Çıktılar `dist/` dizinine yazılır.
+AppImage üretmek için x86_64 Linux üzerinde `patchelf` ve AppImage biçimindeki `appimagetool` ile `tools/build-appimage.sh v0.5.0` çalıştırın. Çıktılar `dist/` dizinine yazılır.
 
 ## Lisans ve katkılar
 

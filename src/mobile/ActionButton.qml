@@ -16,6 +16,7 @@ Rectangle {
     radius: round ? height/2 : 10
     opacity: enabled ? 1 : .36
     color: hit.pressed ? "#7187aa" : active ? "#5e6f91" : solid ? "#434345" : "transparent"
+    Behavior on color { ColorAnimation { duration: 95 } }
     border.width: active ? 1 : 0
     border.color: "#a0b8e0"
     Accessible.role: Accessible.Button

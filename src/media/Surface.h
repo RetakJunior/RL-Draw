@@ -52,7 +52,7 @@ struct Surface {
     // Detach only the blocks touched since the last undo snapshot.
     void snapshot() { detached.clear(); }
     Tile &edit(QPoint pos);
-    QSet<QPoint> simulationTiles() const;
+    QSet<QPoint> simulationTiles(bool *hasFlow = nullptr) const;
     // Pass an image-local region to composite directly into an ARGB32 layer.
     // The desktop keeps the original scratch-stamp contract.
     void dab(const Recipe &, Tool &, QPointF center, float pressure, QPointF tilt, QRgb ink, QImage &pixels,
@@ -65,6 +65,9 @@ struct Frame {
     QImage halo;
     QImage result;
     QSharedPointer<Tile> next;
+    // If no mobile pigment exists in this layer, oil can dry without
+    // copying the image or sampling the neighboring eight pixels.
+    bool evaporationOnly = false;
     bool wet = false, relief = false, changed = false;
 };
 float spacing(const Recipe &, float pressure, float speed);

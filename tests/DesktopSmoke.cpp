@@ -3,6 +3,10 @@
 #include "../src/desktop/BrushImport.h"
 #include <QAction>
 #include <QDir>
+#include <QDialog>
+#include <QPushButton>
+#include <QStandardPaths>
+#include "../src/mobile/Replay.h"
 #include <KisDocument.h>
 #include <kundo2stack.h>
 #include <KisResourceModel.h>
@@ -112,6 +116,40 @@ bool exercise(KisMainWindow *window)
     if (!doc->exportDocumentSync(folder + "/stroke.png", "image/png"))
         return false;
     log << "PNG saved" << Qt::endl;
+    auto *saveGallery = window->findChild<QAction *>("rl_gallery_save");
+    auto *showGallery = window->findChild<QAction *>("rl_gallery");
+    if (!saveGallery || !showGallery || !window->findChild<QAction *>("rl_gallery_png"))
+        return false;
+    saveGallery->trigger();
+    QDir projects(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/projects");
+    const auto entries = projects.entryList({"*.kra"});
+    if (entries.size()!=1) return false;
+    const auto id = QFileInfo(entries.first()).completeBaseName();
+    Replay player;
+    if (!player.start(id)) return false;
+    for (int i=0; i<150 && !player.finished(); ++i) QTest::qWait(20);
+    if (!player.finished() || player.frame().isNull() ||
+        QImage(projects.filePath(id+".png")).convertToFormat(QImage::Format_RGB32) !=
+        player.frame().scaled(256,256,Qt::KeepAspectRatio,Qt::SmoothTransformation)) return false;
+    player.stop();
+    bool restored = false;
+    QTimer::singleShot(220, window, [&] {
+        auto *box = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!box) return;
+        auto *move = box->findChild<QPushButton *>("rl_move");
+        auto *trash = box->findChild<QPushButton *>("rl_trash");
+        if (move && trash) {
+            move->click();
+            const bool hidden = projects.exists(id+".trash") && !projects.exists(id+".kra");
+            trash->click();
+            move->click();
+            restored = hidden && projects.exists(id+".kra") && projects.exists(id+".rlt");
+        }
+        box->reject();
+    });
+    showGallery->trigger();
+    if (!restored) return false;
+    log << "Gallery, replay and restore passed" << Qt::endl;
     doc->setFileBatchMode(false);
     QApplication::setActiveWindow(window);
     canvas->setFocus();

@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
+export QML_IMPORT_PATH="$APPDIR/usr/qml"
+export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+lib="$APPDIR/usr/lib"
+bin="$APPDIR/usr/bin"
+# The reused Arch runtime requires glibc 2.44. Select an isolated loader
+# on older hosts, leaving child processes (including Python) on system libc.
+if [ -x "$bin/ld-linux-x86-64.so.2" ]; then
+    version=$(getconf GNU_LIBC_VERSION 2>/dev/null || true)
+    case "$version" in
+        "glibc 2."[0-9]|"glibc 2."[123][0-9]|"glibc 2."4[0-3]|"")
+            exec "$bin/ld-linux-x86-64.so.2" --library-path "$lib:$APPDIR/usr/glibc" "$bin/rldraw" "$@"
+            ;;
+    esac
+fi
+export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$bin/rldraw" "$@"

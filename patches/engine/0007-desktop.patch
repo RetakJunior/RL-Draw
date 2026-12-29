@@ -82,18 +82,6 @@
  
      int state = KisApplication::exec();
  
---- a/libs/ui/KisApplicationArguments.cpp
-+++ b/libs/ui/KisApplicationArguments.cpp
-@@ -165,6 +165,9 @@
-     }
- 
-     QString newImageValues = parser.value("new-image");
-+    if (QCoreApplication::arguments().size() == 1) {
-+        newImageValues = QStringLiteral("RGBA,U8,2048,2048");
-+    }
-     d->newImage = !newImageValues.isEmpty();
-     if (d->newImage) {
-         QStringList v = newImageValues.split(",");
 --- a/libs/ui/KisApplication.cpp
 +++ b/libs/ui/KisApplication.cpp
 @@ -243,7 +243,7 @@

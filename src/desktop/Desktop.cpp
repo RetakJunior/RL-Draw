@@ -19,6 +19,7 @@ void testDesktop(KisMainWindow *window);
 
 void installBrushPanel(KisMainWindow *window);
 void installGallery(KisMainWindow *window);
+void installHub(KisMainWindow *window);
 namespace {
 bool arrange(KisMainWindow *window)
 {
@@ -78,9 +79,12 @@ bool arrange(KisMainWindow *window)
 
 void setupWindow(KisMainWindow *window)
 {
+    if (window->property("rlDesktopReady").toBool())
+        return;
+    window->setProperty("rlDesktopReady", true);
     BrushImport::install(window);
-    installBrushPanel(window);
     installGallery(window);
+    installHub(window);
 #if QT_CONFIG(xcb)
     if (auto *native = qApp->nativeInterface<QNativeInterface::QX11Application>()) {
         constexpr char id[] = "org.rldraw.RLDraw\0org.rldraw.RLDraw";
@@ -102,17 +106,24 @@ void setupWindow(KisMainWindow *window)
             action->setText(QStringLiteral("Çizim kısayolları"));
         }
     }
-    // Never override a saved user layout or an explicit command-line workspace.
-    QSettings settings(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-                       + QStringLiteral("/workspace.ini"), QSettings::IniFormat);
-    if (!settings.value(QStringLiteral("configured"), false).toBool()
-        && QCoreApplication::arguments().size() == 1 && window->viewManager()->document()) {
-        if (arrange(window)) {
+    // Defer brush preview rendering and workspace changes until a canvas exists.
+    const auto prepareEditor = [window] {
+        if (!window->activeView() || window->property("rlEditorReady").toBool())
+            return;
+        window->setProperty("rlEditorReady", true);
+        installBrushPanel(window);
+        QSettings settings(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                           + QStringLiteral("/workspace.ini"), QSettings::IniFormat);
+        if (QCoreApplication::arguments().size() == 1 && !settings.value("configured", false).toBool()
+            && arrange(window)) {
             QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, [path = settings.fileName()] {
                 QSettings(path, QSettings::IniFormat).setValue(QStringLiteral("configured"), true);
             });
         }
-    }
+        qInfo("RL Draw: editor ready");
+    };
+    QObject::connect(window, &KisMainWindow::activeViewChanged, window, prepareEditor, Qt::QueuedConnection);
+    prepareEditor();
 #ifdef RLDRAW_TESTS
     if (qEnvironmentVariableIsSet("RLDRAW_SMOKE_TEST"))
         QTimer::singleShot(1200, window, [window] { testDesktop(window); });
@@ -122,7 +133,11 @@ void setupWindow(KisMainWindow *window)
 
 extern "C" void configureRLDesktop()
 {
-    for (const auto &window : KisPart::instance()->mainWindows()) {
+    auto *part = KisPart::instance();
+    QObject::connect(part, &KisPart::sigMainWindowIsBeingCreated, part, [](KisMainWindow *w) {
+        QTimer::singleShot(0, w, [w] { setupWindow(w); });
+    });
+    for (const auto &window : part->mainWindows()) {
         if (window)
             QTimer::singleShot(0, window, [window] { setupWindow(window); });
     }

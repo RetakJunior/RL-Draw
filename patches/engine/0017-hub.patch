@@ -1,0 +1,159 @@
+--- a/krita/main.cc
++++ b/krita/main.cc
+@@ -242,6 +242,15 @@
+     QString key = "org.rldraw.RLDraw" + QStandardPaths::writableLocation(QStandardPaths::HomeLocation).replace("/", "_");
+     key = key.replace(":", "_").replace("\\","_");
+ 
++    // One-launch recovery, without editing the user's graphics preferences.
++    const bool rlSoftware = qEnvironmentVariableIntValue("RLDRAW_SOFTWARE") == 1;
++    if (rlSoftware) {
++        qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
++        qputenv("QT_QUICK_BACKEND", "software");
++        qputenv("QT_WIDGETS_RHI", "0");
++        QCoreApplication::setAttribute(Qt::AA_UseSoftwareOpenGL);
++        qInfo("RL Draw: software canvas requested");
++    }
+     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts, true);
+ 
+     QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+@@ -452,7 +461,8 @@
+ #else
+         const QString preferredRendererString = kritarc.value("OpenGLRenderer", "auto").toString();
+ #endif
+-        preferredRenderer = KisOpenGL::convertConfigToOpenGLRenderer(preferredRendererString);
++        preferredRenderer = rlSoftware ? KisOpenGL::RendererNone
++                                       : KisOpenGL::convertConfigToOpenGLRenderer(preferredRendererString);
+ 
+         const KisConfig::CanvasSurfaceBitDepthMode bitDepthMode =
+             KisConfig::canvasSurfaceBitDepthMode(&kritarc);
+@@ -913,6 +923,7 @@
+     extern void upgradeRLBrushes(const QDir &);
+     upgradeRLBrushes(local);
+ 
++    qInfo("RL Draw: starting desktop on %s", qPrintable(app.platformName()));
+     if (!app.start(args)) {
+         KisUsageLogger::log("Could not start Krita Application");
+         return 1;
+--- a/libs/ui/kis_config.cc
++++ b/libs/ui/kis_config.cc
+@@ -1063,6 +1063,8 @@
+ 
+ bool KisConfig::useOpenGL(bool defaultValue) const
+ {
++    if (!defaultValue && qEnvironmentVariableIntValue("RLDRAW_SOFTWARE") == 1)
++        return false;
+     if (defaultValue) {
+         return true;
+     }
+--- a/libs/ui/dialogs/KisDlgCreateNewDocument.cpp
++++ b/libs/ui/dialogs/KisDlgCreateNewDocument.cpp
+@@ -17,7 +17,9 @@
+     : KisOpenPane(parent, KisImportExportManager::supportedMimeTypes(KisImportExportManager::Import), QStringLiteral("templates/"))
+ {
+     setWindowModality(Qt::WindowModal);
+-    setWindowTitle(i18n("Create new document"));
++    setWindowTitle(QStringLiteral("Yeni çizim"));
++    if (parent)
++        setProperty("rlHubSize", parent->property("rlHubSize"));
+ 
+     KisConfig cfg(true);
+ 
+@@ -36,6 +38,9 @@
+         "Create from ClipBoard",
+         "tab-new");
+ 
++    if (property("rlHubSize").isValid())
++        SelectPage(CreateNewDocument);
++
+     connect(this, SIGNAL(documentSelected(KisDocument*)), KisPart::instance(), SLOT(startCustomDocument(KisDocument*)));
+     connect(this, SIGNAL(openTemplate(QUrl)), KisPart::instance(), SLOT(openTemplate(QUrl)));
+ }
+--- a/libs/ui/widgets/kis_custom_image_widget.cc
++++ b/libs/ui/widgets/kis_custom_image_widget.cc
+@@ -9,6 +9,8 @@
+ #include "widgets/kis_custom_image_widget.h"
+ 
+ #include <QMimeData>
++#include <QPainter>
++#include "HubSizes.h"
+ #include <QSlider>
+ #include <QApplication>
+ #include <QScreen>
+@@ -98,7 +100,13 @@
+     doubleResolution->setValue(72.0 * resolution);
+     doubleResolution->setDecimals(2);
+ 
+-    grpClipboard->hide();
++    if (m_dialogType.isEmpty()) {
++        grpClipboard->setTitle(QStringLiteral("Tuval"));
++        lblPreview->setAlignment(Qt::AlignCenter);
++        lblPreview->setFixedSize(110, 128);
++    } else {
++        grpClipboard->hide();
++    }
+ 
+     sliderOpacity->setRange(0, 100, 0);
+     sliderOpacity->setValue(100);
+@@ -179,6 +187,14 @@
+ void KisCustomImageWidget::showEvent(QShowEvent *)
+ {
+     fillPredefined();
++    if (m_dialogType.isEmpty() && m_openPane && m_openPane->property("rlHubSize").isValid()) {
++        const int index = m_openPane->property("rlHubSize").toInt();
++        m_openPane->setProperty("rlHubSize", QVariant());
++        if (index >= 0 && index < int(RL::hubSizes.size())) {
++            cmbPredefined->setCurrentIndex(index + 1);
++            predefinedClicked(index + 1);
++        }
++    }
+     newDialogConfirmationButtonBox->button(QDialogButtonBox::Ok)->setFocus();
+     newDialogConfirmationButtonBox->button(QDialogButtonBox::Ok)->setEnabled(true);
+ }
+@@ -390,6 +406,19 @@
+     m_predefined.clear();
+ 
+     cmbPredefined->addItem("");
++    const int pixel = KoUnit(KoUnit::Pixel, 1.0).indexInListForUi(KoUnit::ListAll);
++    for (const auto &preset : RL::hubSizes) {
++        KisPropertiesConfigurationSP data = new KisPropertiesConfiguration;
++        const QString title = QStringLiteral("RL · %1").arg(QString::fromUtf8(preset.title));
++        data->setProperty("name", title);
++        data->setProperty("width", preset.width);
++        data->setProperty("height", preset.height);
++        data->setProperty("resolution", preset.dpi);
++        data->setProperty("x-unit", pixel);
++        data->setProperty("y-unit", pixel);
++        m_predefined << data;
++        cmbPredefined->addItem(title);
++    }
+ 
+     QStringList definitions = KoResourcePaths::findAllAssets("data", "predefined_image_sizes/*.predefinedimage", KoResourcePaths::Recursive);
+     definitions.sort();
+@@ -551,8 +580,27 @@
+     width = static_cast<qint64>(0.5  + KoUnit(KoUnit::Pixel, resolution).toUserValuePrecise(m_width));
+     height = static_cast<qint64>(0.5 + KoUnit(KoUnit::Pixel, resolution).toUserValuePrecise(m_height));
+ 
++    if (m_dialogType.isEmpty() && width > 0 && height > 0) {
++        QPixmap sheet(110, 128);
++        sheet.fill(Qt::transparent);
++        QPainter pen(&sheet);
++        QSize page = QSize(int(width), int(height)).scaled(98, 114, Qt::KeepAspectRatio);
++        page = page.expandedTo(QSize(1, 1));
++        QRect bounds(QPoint(), page);
++        bounds.moveCenter(sheet.rect().center());
++        pen.fillRect(bounds.translated(2, 3), QColor(0, 0, 0, 60));
++        pen.fillRect(bounds, Qt::white);
++        pen.setPen(palette().highlight().color());
++        pen.drawRect(bounds.adjusted(0, 0, -1, -1));
++        pen.end();
++        lblPreview->setPixmap(sheet);
++    }
+     qint64 layerSize = width * height;
+     const KoColorSpace *cs = colorSpaceSelector->currentColorSpace();
++    if (!cs) {
++        lblDocumentInfo->clear();
++        return;
++    }
+     int bitSize = 8 * cs->pixelSize(); //pixelsize is in bytes.
+     layerSize = layerSize * cs->pixelSize();
+     QString text = i18nc("arg1: width. arg2: height. arg3: colorspace name. arg4: size of a channel in bits. arg5: image size",

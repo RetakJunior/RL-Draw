@@ -28,6 +28,17 @@ FUSE yoksa son komuta `--appimage-extract-and-run` ekleyin. v0.5.0 paketi, v0.2.
 
 Android 8 ve üzeri ARM64 cihazlar için [test APK’sını](https://github.com/RetakJunior/RL-Draw/releases/download/v0.5.0/RL-Draw-0.5.0-arm64.apk) kurun. Önceki test sürümlerinin üzerine güncelleme yapabilirsiniz. Uygulamayı silmek yerel kayıtları silebilir.
 
+## Masaüstü Hub · ana dal
+
+Dosya belirtmeden açtığınızda **Ana sayfa** gelir. **Şablonlar** üzerinden dokuz boyuttan birini seçin veya **Yeni çizim** ile özel boyut girin. Mevcut belgeyi açmak için dosyayı Hub’a bırakabilir ya da son çalışmalar kartına çift tıklayabilirsiniz.
+
+- Yıldızla favori ekleyin. Sağ tık menüsü dosyanın klasörünü açar veya kaydı geçmişten kaldırır.
+- **Ctrl+Alt+Home** açık belgeleri koruyarak Hub’a döner. **Tuvale dön** kaldığınız sekmeyi gösterir.
+- Hub’ın açık ve koyu tema tercihi editör temasından bağımsızdır.
+- Fırça kütüphanesi önayarları listeler. **Galerim** ile kayıtlı kopyalara ve 6× tekrara ulaşın.
+
+Hub için kaynak kodu derleyin. Yukarıdaki v0.5.0 ikili dosyaları Hub’ı içermez. [Linux Mint açılış sorunları ve derleme](docs/BUILD.md#hub-ve-linux-mint)
+
 ## Linux’ta Galerim
 
 - **Galerim → Galeriye kopya kaydet** açık belgenin katmanlı KRA kopyasını ve bu oturumdaki tuval tekrarını saklar. Dosya menüsündeki normal kaydetme komutları korunur. Galeri kopyaları birbirinin üzerine yazılmaz.

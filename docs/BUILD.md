@@ -22,3 +22,24 @@ Yayımlanan AppImage, SHA-256 değeri doğrulanan [v0.2.0 Linux paketindeki](htt
 Önceki paketteki kimi kitaplıklar glibc 2.44 gerektiriyor. Yayımlanan pakette eski sistemler için yalnızca uygulama sürecinde kullanılan Debian amd64 libc6 2.44-7 yükleyicisi ve kitaplıkları bulunur. [Kaynak paketi ve Debian yamaları](https://snapshot.debian.org/package/glibc/2.44-7/) ile lisans metni (AppImage içinde usr/glibc/COPYING) mevcuttur. Yerel paketleme sırasında bu isteğe bağlı yolu kullanmak için doğrulanmış Debian libc6 paketini `dpkg-deb -x` ile bir klasöre açıp `RL_GLIBC_ROOT` değişkenini o klasöre ayarlayın. Sistem sürücülerini normal dağıtımınızdan kurun.
 
 Debian 13 üzerinde paket `--appimage-extract-and-run` ile ekran dışı Qt ortamında sınandı. Masaüstü testleri fırçaları, KRA ve PNG kaydını, galeriden silme ve geri yüklemeyi, tekrarın son karesini ve ıslak boya içeren KRA dosyasını yeniden açmayı kapsıyor. Ekran kartı ve kalem donanımına özgü gecikmeler bu testin dışında.
+
+## Hub ve Linux Mint
+
+Hub, ana dalın masaüstü kaynaklarında bulunur. v0.5.0 indirmesi önceki sürümdür. Yeni belge penceresi ve grafik modu motor kitaplığında değiştiği için tam derleme gerekir. Qt 6 ve KDE Frameworks 6 geliştirme paketleri kurulu bir ortamda yukarıdaki Linux önayarını kullanın. Arch kurulum betiği Mint üzerinde çalıştırılmaz.
+
+Yeni AppImage, Linux Mint üzerinde varsayılan olarak yazılımsal tuvali seçer. Bu, bazı ekran kartlarında daha yavaş olabilir. Önce uygulamanın tüm pencerelerini kapatın. Kaynaktan derlediğiniz uygulamayı yazılımsal modda başlatmak için proje kökünde şu komutu çalıştırın.
+
+```sh
+RLDRAW_SOFTWARE=1 ./build/bin/rldraw
+```
+
+Normal grafik ayarlarını denemek için aynı komutta değeri 0 yapın. Bu değişken AppImage ile de kullanılabilir. Ana yapılandırmayı değiştirmeden ayrı bir yapılandırma ve günlükle denemek için aşağıdaki iki komuttan birini seçin.
+
+```sh
+bash tools/run-mint.sh
+bash tools/run-mint.sh "$HOME/Downloads/RL-Draw-v0.5.0-x86_64.AppImage"
+```
+
+İkinci komutun yolu mevcut çalıştırılabilir dosyanıza göre değişebilir. Eski pakette yalnızca açılışı sınar. Betik günlük yolunu terminalde gösterir. Kurtarma ayarlarını ve önbelleği XDG durum dizininin rldraw/recovery altına yazar. Galeri ve fırça verileri aynı kalır. Test oturumunda kaydettiğiniz galeri kopyaları ve içe aktardığınız fırçalar normal oturumda da görünür.
+
+Masaüstü testinde artık ilk açılışta boş Hub, kare şablondan belge oluşturma, Hub'a geçip aynı belgeye geri dönme ve dosya ile açılış da denetlenir. Ekran dışı testin ardından fiziksel masaüstünde 1366 × 768 boyutunda pencereyi, sürükleyip bırakmayı, favorilerin yeniden başlatma sonrasında korunmasını ve son sekmeyi kapattığınızda Hub'a dönüşü kontrol edin.

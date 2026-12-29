@@ -1,5 +1,11 @@
 #!/bin/sh
 set -eu
+# Mint and the bundled Arch Qt can use different graphics stacks. The
+# preference is per launch and can be overridden with RLDRAW_SOFTWARE=0.
+if [ -z "${RLDRAW_SOFTWARE+x}" ] && [ -r /etc/os-release ] &&
+    grep -Eq '^ID="?linuxmint"?$' /etc/os-release; then
+    export RLDRAW_SOFTWARE=1
+fi
 export QT_PLUGIN_PATH="$APPDIR/usr/plugins"
 export QML_IMPORT_PATH="$APPDIR/usr/qml"
 export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"

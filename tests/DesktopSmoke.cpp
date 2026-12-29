@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QDir>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QPushButton>
 #include <QStandardPaths>
 #include "../src/mobile/Replay.h"
@@ -43,6 +44,39 @@ bool exercise(KisMainWindow *window)
     QTextStream log(stderr);
     log << window->windowTitle() << Qt::endl;
     auto *view = window->viewManager();
+    auto *hub = window->findChild<QWidget *>("rl_hub");
+    auto *sizes = window->findChild<QPushButton *>("rl_templates");
+    auto *square = window->findChild<QPushButton *>("rl_size_4");
+    auto *home = window->findChild<QAction *>("rl_show_hub");
+    auto *resume = window->findChild<QPushButton *>("rl_hub_resume");
+    if (!hub || !sizes || !square || !home || !resume || !hub->isVisible() || view->document())
+        return false;
+    window->grab().save(folder + "/hub.png");
+    sizes->click();
+    if (!square->isVisible()) return false;
+    QTimer::singleShot(100, window, [] {
+        auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dlg) return;
+        for (auto *box : dlg->findChildren<QDialogButtonBox *>()) {
+            auto *ok = box->button(QDialogButtonBox::Ok);
+            if (ok && ok->isVisible()) {
+                ok->click();
+                return;
+            }
+        }
+        dlg->reject();
+    });
+    square->click();
+    QTest::qWait(500);
+    if (!view->document() || hub->isVisible() || view->document()->image()->bounds().size() != QSize(2048,2048))
+        return false;
+    auto *original = view->document();
+    home->trigger();
+    QTest::qWait(100);
+    if (!hub->isVisible() || !resume->isEnabled()) return false;
+    resume->click();
+    QTest::qWait(150);
+    if (hub->isVisible() || view->document() != original) return false;
     auto *canvas = view->canvas();
     auto *doc = view->document();
     qInfo() << window->windowTitle() << window->size() << QGuiApplication::desktopFileName();
@@ -306,7 +340,7 @@ void testDesktop(KisMainWindow *window)
         return later && later->annotation() != initial->annotation()
             && pixels != dev->convertToQImage(nullptr,rect);
     };
-    const bool passed = reopen ? verifyWet() : exercise(window);
+    const bool passed = reopen ? (window->activeView() && verifyWet()) : exercise(window);
     if (auto *doc = window->viewManager()->document())
         doc->setModified(false);
     if (passed) {

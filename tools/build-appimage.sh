@@ -16,7 +16,9 @@ cp -a "$(qtpaths6 --plugin-dir)" "$(qtpaths6 --query QT_INSTALL_QML)" "$app/usr/
 rm -f "$app/usr/plugins/imageformats/"kimg_{jxr,kra}.so
 find "$app/usr/plugins/sqldrivers" -name "*.so" ! -name libqsqlite.so -delete
 cp resources/org.rldraw.RLDraw.{desktop,svg} "$app/"
-ln -s org.rldraw.RLDraw.svg "$app/.DirIcon"
+# File managers need a PNG for .DirIcon, even when the desktop icon is SVG.
+rsvg-convert -w 256 -h 256 "$app/org.rldraw.RLDraw.svg" -o "$app/org.rldraw.RLDraw.png"
+ln -s org.rldraw.RLDraw.png "$app/.DirIcon"
 cat >"$app/usr/bin/qt.conf" <<'CONFIG'
 [Paths]
 Prefix=..
@@ -31,6 +33,8 @@ if [[ -n ${RL_GLIBC_ROOT:-} ]]; then
     cp "$runtime_lib/ld-linux-x86-64.so.2" "$app/usr/bin/"
     cp "$runtime_lib"/{libc.so.6,libm.so.6,libresolv.so.2,libdl.so.2,libpthread.so.0,librt.so.1} "$app/usr/glibc/"
     cp "$RL_GLIBC_ROOT/usr/share/doc/libc6/copyright" "$app/usr/glibc/COPYING"
+    chmod a+r "$app/usr/glibc/"*
+    chmod a+x "$app/usr/bin/ld-linux-x86-64.so.2" "$app/usr/glibc/libc.so.6"
 fi
 export PATH="$PWD/build/local/usr/bin:$PATH"
 find "$app/usr" -type f \( -name 'libkrita*.so*' -o -name rldraw -o -path '*/rldraw/plugins/*.so' \) -exec patchelf --remove-rpath {} \;

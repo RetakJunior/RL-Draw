@@ -59,7 +59,7 @@ public:
     bool finished() const { return duration > 0 && position >= duration && next < 0; }
     double progress() const { return duration ? double(position) / duration : 0; }
     void paint(QPainter *) override;
-signals:
+Q_SIGNALS:
     void stateChanged();
     void damaged();
 

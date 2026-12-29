@@ -38,7 +38,7 @@
 #include <QTimer>
 
 namespace {
-bool exercise(KisMainWindow *window)
+bool exerciseHub(KisMainWindow *window)
 {
     const QString folder = qEnvironmentVariable("RLDRAW_SMOKE_TEST");
     QTextStream log(stderr);
@@ -51,9 +51,13 @@ bool exercise(KisMainWindow *window)
     auto *resume = window->findChild<QPushButton *>("rl_hub_resume");
     if (!hub || !sizes || !square || !home || !resume || !hub->isVisible() || view->document())
         return false;
-    window->grab().save(folder + "/hub.png");
+    if (qEnvironmentVariableIsSet("RL_TEST_MAXIMIZED")) {
+        window->showMaximized();
+        QTest::qWait(100);
+    }
+    if (!window->grab().save(folder + "/hub.png")) return false;
     sizes->click();
-    if (!square->isVisible()) return false;
+    if (!square->isVisible() || !window->grab().save(folder + "/templates.png")) return false;
     QTimer::singleShot(100, window, [] {
         auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         if (!dlg) return;
@@ -70,6 +74,21 @@ bool exercise(KisMainWindow *window)
     QTest::qWait(500);
     if (!view->document() || hub->isVisible() || view->document()->image()->bounds().size() != QSize(2048,2048))
         return false;
+    return true;
+}
+
+bool exercise(KisMainWindow *window)
+{
+    const QString folder = qEnvironmentVariable("RLDRAW_SMOKE_TEST");
+    QTextStream log(stderr);
+    auto *view = window->viewManager();
+    auto *hub = window->findChild<QWidget *>("rl_hub");
+    auto *home = window->findChild<QAction *>("rl_show_hub");
+    auto *resume = window->findChild<QPushButton *>("rl_hub_resume");
+    if (!hub || !home || !resume || !view->document() || !view->activeNode()) {
+        log << "New document or active layer missing" << Qt::endl;
+        return false;
+    }
     auto *original = view->document();
     home->trigger();
     QTest::qWait(100);
@@ -120,6 +139,7 @@ bool exercise(KisMainWindow *window)
         }
     }
     log << ids.size() << " tools, preset " << preset->name() << Qt::endl;
+    if (!view->activeNode()) return false;
     auto device = view->activeNode()->paintDevice();
     if (!device || !device->exactBounds().isEmpty())
         return false;
@@ -315,7 +335,7 @@ bool exercise(KisMainWindow *window)
 }
 }
 
-void testDesktop(KisMainWindow *window)
+static void finishDesktopTest(KisMainWindow *window, bool ready)
 {
     const bool reopen = qEnvironmentVariableIsSet("RL_VERIFY_WET_KRA");
     const auto verifyWet = [window] {
@@ -340,7 +360,7 @@ void testDesktop(KisMainWindow *window)
         return later && later->annotation() != initial->annotation()
             && pixels != dev->convertToQImage(nullptr,rect);
     };
-    const bool passed = reopen ? (window->activeView() && verifyWet()) : exercise(window);
+    const bool passed = ready && (reopen ? (window->activeView() && verifyWet()) : exercise(window));
     if (auto *doc = window->viewManager()->document())
         doc->setModified(false);
     if (passed) {
@@ -351,4 +371,15 @@ void testDesktop(KisMainWindow *window)
     qApp->setQuitOnLastWindowClosed(false);
     window->close();
     QTimer::singleShot(250, qApp, [passed] { QCoreApplication::exit(passed ? 0 : 1); });
+}
+
+void testDesktop(KisMainWindow *window)
+{
+    if (qEnvironmentVariableIsSet("RL_VERIFY_WET_KRA")) {
+        finishDesktopTest(window, true);
+        return;
+    }
+    const bool ready = exerciseHub(window);
+    // Leave the nested dialog event loop before checking the synchronized layer activation.
+    QTimer::singleShot(600, window, [window, ready] { finishDesktopTest(window, ready); });
 }

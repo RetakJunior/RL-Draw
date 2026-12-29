@@ -25,7 +25,16 @@ Debian 13 üzerinde paket `--appimage-extract-and-run` ile ekran dışı Qt orta
 
 ## Hub ve Linux Mint
 
-Hub, ana dalın masaüstü kaynaklarında bulunur. v0.5.0 indirmesi önceki sürümdür. Yeni belge penceresi ve grafik modu motor kitaplığında değiştiği için tam derleme gerekir. Qt 6 ve KDE Frameworks 6 geliştirme paketleri kurulu bir ortamda yukarıdaki Linux önayarını kullanın. Arch kurulum betiği Mint üzerinde çalıştırılmaz.
+Hub, ana dalın masaüstü kaynaklarında bulunur. v0.5.0 indirmesi önceki sürümdür. Kaynaktan derlerken yeni belge penceresi ve grafik modu için motor yamalarını da uygulayan tam derlemeyi kullanın. Qt 6 ve KDE Frameworks 6 geliştirme paketleri kurulu bir ortamda yukarıdaki Linux önayarını kullanın. Arch kurulum betiği Mint üzerinde çalıştırılmaz.
+
+`RL-Draw-Hub-x86_64.AppImage` deneme paketi, SHA-256 değeri doğrulanan v0.5.0 paketindeki Qt, KF6, motor kitaplıkları ve eklentileri kullanır. Masaüstü uygulaması yeniden derlendi. Güncel belge penceresi, komut satırı seçenekleri, `KisMainWindow::slotFileNew` ve `KisConfig::useOpenGL` doğrudan yürütülebilir dosyaya bağlandı. Paket, tam kaynak derlemesinden farklı olabilir.
+
+İndirilen dosyanın bulunduğu dizinde FUSE gerektirmeden çalıştırmak için şu komutları kullanın.
+
+```sh
+chmod +x RL-Draw-Hub-x86_64.AppImage
+./RL-Draw-Hub-x86_64.AppImage --appimage-extract-and-run
+```
 
 Yeni AppImage, Linux Mint üzerinde varsayılan olarak yazılımsal tuvali seçer. Bu, bazı ekran kartlarında daha yavaş olabilir. Önce uygulamanın tüm pencerelerini kapatın. Kaynaktan derlediğiniz uygulamayı yazılımsal modda başlatmak için proje kökünde şu komutu çalıştırın.
 

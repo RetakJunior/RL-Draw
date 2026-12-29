@@ -130,7 +130,7 @@ HubFiles::HubFiles(KisMainWindow *w, QAbstractItemModel *source)
     refreshTimer.setSingleShot(true);
     refreshTimer.setInterval(40);
     connect(&refreshTimer, &QTimer::timeout, this, &HubFiles::refresh);
-    const auto schedule = [this] { if (isVisible()) refreshTimer.start(); };
+    const auto schedule = [this] { if (parentWidget() && parentWidget()->isVisible()) refreshTimer.start(); };
     connect(recent, &QAbstractItemModel::rowsInserted, this, schedule);
     connect(recent, &QAbstractItemModel::rowsRemoved, this, schedule);
     connect(recent, &QAbstractItemModel::modelReset, this, schedule);
@@ -142,7 +142,7 @@ HubFiles::HubFiles(KisMainWindow *w, QAbstractItemModel *source)
                     item(i)->setIcon(index.data(Qt::DecorationRole).value<QIcon>());
         }
         // A full list renewal can replace all rows without changing rowCount.
-        if (isVisible() && !favorites) {
+        if (parentWidget() && parentWidget()->isVisible() && !favorites) {
             QStringList expected, actual;
             for (int row = 0; row < recent->rowCount(); ++row) {
                 const auto path = sourcePath(recent->index(row, 0));

@@ -140,7 +140,7 @@ void Replay::stop()
     position = base = duration = 0;
     next = -1;
     update();
-    emit stateChanged();
+    Q_EMIT stateChanged();
 }
 bool Replay::start(const QString &key)
 {
@@ -211,14 +211,14 @@ void Replay::toggle()
     } else {
         if (finished() && !rewind()) {
             stop();
-            emit damaged();
+            Q_EMIT damaged();
             return;
         }
         base = position;
         clock.start();
         timer.start();
     }
-    emit stateChanged();
+    Q_EMIT stateChanged();
 }
 void Replay::advance()
 {
@@ -229,7 +229,7 @@ void Replay::advance()
     while (next >= 0 && next <= position) {
         if (!decode()) {
             stop();
-            emit damaged();
+            Q_EMIT damaged();
             return;
         }
         changed = true;
@@ -241,7 +241,7 @@ void Replay::advance()
         update();
     if (finished())
         timer.stop();
-    emit stateChanged();
+    Q_EMIT stateChanged();
 }
 void Replay::paint(QPainter *p)
 {

@@ -12,6 +12,8 @@
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QPixmap>
+#include <QPainter>
+#include <kis_icon_utils.h>
 #include <KisResourceModel.h>
 #include <KisResourceTypes.h>
 #include <QDialog>
@@ -33,7 +35,7 @@ public:
     QVariant data(const QModelIndex &index, int role) const override
     {
         if (role == Qt::DecorationRole && index.column() == KisResourceModel::Name)
-            return QSortFilterProxyModel::data(index, Qt::UserRole + KisResourceModel::Thumbnail);
+            return QSortFilterProxyModel::data(index, int(Qt::UserRole) + int(KisResourceModel::Thumbnail));
         return QSortFilterProxyModel::data(index, role);
     }
 };
@@ -74,6 +76,7 @@ class Hub final : public QWidget
             #rl_hub #brand {font-size:21px; font-weight:700;}
             #rl_hub #heading {font-size:25px; font-weight:700;}
             #rl_hub #hint {color:%5; font-size:13px;}
+            #rl_hub #empty {background:%3; border:1px dashed %7; border-radius:12px; padding:18px; color:%5;}
             #rl_hub QPushButton, #rl_hub QLineEdit {
                 background:%3; border:1px solid %7; border-radius:8px; padding:10px 12px;}
             #rl_hub #rail QPushButton {text-align:left; border:1px solid transparent; background:transparent; padding:7px;}
@@ -85,6 +88,19 @@ class Hub final : public QWidget
             #rl_hub #rl_hub_new:hover {background:#3379e5;}
             #rl_hub QListWidget {background:transparent;border:none;}
         )").arg(bg,side,card,ink,muted,hover,border,accent));
+        // Keep the bundled Krita icons legible even without a system icon theme.
+        for (auto *button : findChildren<QPushButton *>()) {
+            const auto id = button->property("rlIcon").toString();
+            if (id.isEmpty()) continue;
+            auto icon = KisIconUtils::loadIcon(id).pixmap(32,32);
+            if (icon.isNull()) continue;
+            QPainter painter(&icon);
+            painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            painter.fillRect(icon.rect(), button->objectName() == "rl_hub_new" ? QColor(Qt::white) : QColor(ink));
+            painter.end();
+            icon.setDevicePixelRatio(2);
+            button->setIcon(QIcon(icon));
+        }
         QPalette p = files->palette();
         p.setColor(QPalette::Text, QColor(ink));
         p.setColor(QPalette::Base, QColor(card));
@@ -107,10 +123,12 @@ class Hub final : public QWidget
         bool any = false;
         for (int i = 0; i < files->count(); ++i)
             any |= !files->item(i)->isHidden();
+        files->setVisible(any);
         empty->setVisible(!any);
+        hint->setVisible(any);
         empty->setText(!search->text().trimmed().isEmpty() ? "Bu adla eşleşen çizim bulunamadı."
                       : starred ? "Bir çalışmayı buraya sabitlemek için karttaki yıldızı seç."
-                                : "İlk çizimini oluştur veya bir dosyayı buraya sürükle.");
+                                : "<b>Çizimlerini burada göreceksin</b><br><br>Yeni bir çizim oluştur veya bir dosyayı buraya sürükle.<br>Ctrl+N &nbsp; Yeni çizim &nbsp; · &nbsp; Ctrl+O &nbsp; Dosya aç");
         const bool active = window->activeView() != nullptr;
         resume->setText(active ? "Tuvale dön" : "Devam et");
         resume->setEnabled(active || !files->latest().isEmpty());
@@ -192,8 +210,9 @@ public:
         left->addLayout(brand);
         left->addSpacing(16);
         auto side = [left](const char *id, const char *text, const char *icon) {
-            auto *b = new QPushButton(QIcon::fromTheme(icon), QString::fromUtf8(text));
+            auto *b = new QPushButton(QString::fromUtf8(text));
             b->setObjectName(id);
+            b->setProperty("rlIcon", QString::fromLatin1(icon));
             left->addWidget(b);
             return b;
         };
@@ -205,19 +224,19 @@ public:
         };
         nav(0,"rl_home","Ana sayfa","go-home");
         nav(1,"rl_recent","Son çalışmalar","document-open-recent");
-        nav(2,"rl_favorites","Favoriler","starred");
+        nav(2,"rl_favorites","Favoriler","tag");
         nav(3,"rl_templates","Şablonlar","view-grid");
         connect(side("rl_hub_gallery","Galerim","folder-pictures"), &QPushButton::clicked, this,
                 [this] { activate("rl_gallery"); });
         connect(side("rl_hub_brushes","Fırça içe aktar","document-import"), &QPushButton::clicked, this,
                 [this] { activate("rl_import_brushes"); });
-        connect(side("rl_hub_library","Fırça kütüphanesi","applications-graphics"), &QPushButton::clicked, this,
+        connect(side("rl_hub_library","Fırça kütüphanesi","krita_tool_freehand"), &QPushButton::clicked, this,
                 [this] { library(); });
         left->addStretch();
-        theme = side("rl_theme","","preferences-desktop-theme");
+        theme = side("rl_theme","","preferences-desktop-color");
         connect(theme,&QPushButton::clicked,this,[this] { paletteForHub(!settings.value("light",false).toBool()); });
-        connect(side("rl_settings","Ayarlar","preferences-system"), &QPushButton::clicked, w, &KisMainWindow::slotPreferences);
-        connect(side("rl_about","Hakkında","help-about"), &QPushButton::clicked, w,
+        connect(side("rl_settings","Ayarlar","configure"), &QPushButton::clicked, w, &KisMainWindow::slotPreferences);
+        connect(side("rl_about","Hakkında","document-information"), &QPushButton::clicked, w,
                 [w] { QMetaObject::invokeMethod(w, "showAboutApplication"); });
 
         auto *main = new QVBoxLayout;
@@ -234,15 +253,16 @@ public:
         main->addLayout(header);
         auto *actions = new QHBoxLayout;
         auto button = [actions](const char *id, const char *label, const char *icon) {
-            auto *b = new QPushButton(QIcon::fromTheme(icon), QString::fromUtf8(label));
+            auto *b = new QPushButton(QString::fromUtf8(label));
             b->setObjectName(id);
+            b->setProperty("rlIcon", QString::fromLatin1(icon));
             b->setMinimumHeight(46);
             actions->addWidget(b,1);
             return b;
         };
         connect(button("rl_hub_new","Yeni çizim","document-new"),&QPushButton::clicked,this,[this]{ create(-1); });
         connect(button("rl_hub_open","Dosya aç","document-open"),&QPushButton::clicked,w,[w]{ w->slotFileOpen(); });
-        resume = button("rl_hub_resume","Devam et","go-next");
+        resume = button("rl_hub_resume","Devam et","arrow-right");
         connect(resume,&QPushButton::clicked,this,[this] {
             if (window->activeView()) {
                 window->showWelcomeScreen(false);
@@ -265,6 +285,7 @@ public:
         list->addWidget(shortcuts);
         hint->setObjectName("hint");
         list->addWidget(hint);
+        empty->setObjectName("empty");
         empty->setAlignment(Qt::AlignCenter);
         empty->setWordWrap(true);
         list->addWidget(empty,1);
@@ -316,7 +337,9 @@ public:
 void installHub(KisMainWindow *window)
 {
     auto *page = window->findChild<QWidget *>("KisWelcomePage");
-    auto *frame = page ? page->findChild<QFrame *>("dropFrameBorder") : nullptr;
+    // KisWelcomePageWidget renames the designer frame when applying its theme.
+    auto *frame = page ? page->findChild<QFrame *>("dropAreaIndicator") : nullptr;
+    if (!frame && page) frame = page->findChild<QFrame *>("dropFrameBorder");
     auto *history = page ? page->findChild<QListView *>("recentDocumentsListView") : nullptr;
     if (!frame || !frame->layout() || !history || !history->model()) {
         qWarning("RL Draw: keeping the original welcome page, missing layout or model");
@@ -325,13 +348,14 @@ void installHub(KisMainWindow *window)
     // Keep the native welcome page, its drag target, recent model and the MDI stack.
     for (auto *column : frame->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
         column->hide();
+    if (auto *support = page->findChild<QStackedWidget *>("stkSupport")) support->hide();
     page->layout()->setContentsMargins(0,0,0,0);
     page->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     frame->layout()->setContentsMargins(0,0,0,0);
     auto *hub = new Hub(window,history->model());
     frame->layout()->addWidget(hub);
     hub->show();
-    auto *home = new QAction(QIcon::fromTheme("go-home",window->windowIcon()),"Ana sayfa",window);
+    auto *home = new QAction(KisIconUtils::loadIcon("go-home"),"Ana sayfa",window);
     home->setObjectName("rl_show_hub");
     home->setShortcut(QKeySequence("Ctrl+Alt+Home"));
     home->setAutoRepeat(false);
